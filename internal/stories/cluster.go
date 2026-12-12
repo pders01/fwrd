@@ -49,6 +49,8 @@ type Model struct {
 	Vocabulary      string
 	Recognized      int
 	byID, byArticle map[string]*Story
+	docs            []document // dated edition, sorted by article ID
+	weights         map[string]int
 }
 
 func (m *Model) ByID(id string) *Story      { return m.byID[id] }
@@ -95,6 +97,7 @@ func Build(items []Item, opts Options) *Model {
 	}
 	slices.SortFunc(docs, func(a, b document) int { return cmp.Compare(a.Article.ID, b.Article.ID) })
 	weights := titleWeights(docs)
+	m.docs, m.weights = docs, weights
 	for i := range docs {
 		for _, term := range docs[i].title {
 			docs[i].titleWeight += weights[term]
