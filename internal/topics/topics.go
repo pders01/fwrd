@@ -300,7 +300,7 @@ func rankFunc(now time.Time) func(*storage.Article) int64 {
 // which leaks domain tokens ("tildes", "ycombinator") into spurious
 // topics that are worse than the few articles it would rescue.
 func docText(a *storage.Article) string {
-	return a.Title + " " + plain(a.Description)
+	return a.Title + " " + PlainText(a.Description)
 }
 
 // label turns a seed term into a section heading: Title Case.

@@ -94,10 +94,10 @@ func hasLetter(s string) bool {
 	return false
 }
 
-// plain strips HTML tags and decodes a handful of common entities so feed
+// PlainText strips HTML tags and decodes a handful of common entities so feed
 // descriptions tokenize as prose rather than markup. It is intentionally
 // lightweight — exact HTML parsing is unnecessary for a bag-of-words.
-func plain(s string) string {
+func PlainText(s string) string {
 	if s == "" {
 		return ""
 	}
