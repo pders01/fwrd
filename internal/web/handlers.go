@@ -58,11 +58,12 @@ type feedData struct {
 
 type articleData struct {
 	pageBase
-	Article    *storage.Article
-	Feed       *storage.Feed
-	FeedLabel  string
-	FeedSource string
-	Body       template.HTML
+	Article          *storage.Article
+	Feed             *storage.Feed
+	FeedLabel        string
+	FeedSource       string
+	Body             template.HTML
+	Reports, Related []coverageLink
 }
 
 type searchData struct {
@@ -188,6 +189,9 @@ func (s *Server) handleArticle(w http.ResponseWriter, r *http.Request) {
 		data.FeedLabel = feedLabel(feed)
 		data.FeedSource = feedSource(feed)
 	}
+	edition := s.editorialView()
+	data.Reports = edition.links(edition.stories.OtherReports(id))
+	data.Related = edition.links(edition.stories.Related(id, 3))
 	s.render(w, "article.html", data)
 }
 

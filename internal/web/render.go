@@ -72,7 +72,7 @@ func loadTemplates() (*templates, error) {
 	sets := make(map[string]*template.Template, len(pages))
 	for _, page := range pages {
 		t, err := template.New(page).Funcs(funcMap()).
-			ParseFS(assets, "templates/layout.html", "templates/"+page)
+			ParseFS(assets, "templates/layout.html", "templates/coverage.html", "templates/"+page)
 		if err != nil {
 			return nil, err
 		}

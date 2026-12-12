@@ -21,8 +21,9 @@ func TestFrontView_CachesUntilStoreChanges(t *testing.T) {
 		t.Fatalf("SaveArticles: %v", err)
 	}
 
-	e1, en1 := srv.editorialView()
-	e2, _ := srv.editorialView()
+	e1 := srv.editorialView()
+	en1 := e1.names
+	e2 := srv.editorialView()
 	if e1 != e2 {
 		t.Fatalf("expected cached editorial edition on second call")
 	}
@@ -45,7 +46,7 @@ func TestFrontView_CachesUntilStoreChanges(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("SaveArticles 2: %v", err)
 	}
-	e3, _ := srv.editorialView()
+	e3 := srv.editorialView()
 	if e3 == e1 {
 		t.Fatalf("expected editorial rebuild after store change")
 	}
@@ -64,7 +65,7 @@ func TestFrontView_CachesUntilStoreChanges(t *testing.T) {
 func TestEditorialCacheAgesWithoutStoreChanges(t *testing.T) {
 	s, store := newTestServer(t)
 	seed(t, store)
-	first, _ := s.editorialView()
+	first := s.editorialView()
 	topics, _ := s.frontView()
 	now := time.Now()
 	soon := now.Add(10 * time.Second)
@@ -72,7 +73,7 @@ func TestEditorialCacheAgesWithoutStoreChanges(t *testing.T) {
 		t.Fatal("missed publication boundary")
 	}
 	s.frontExpires, s.editionExpires = now, now
-	updated, _ := s.editorialView()
+	updated := s.editorialView()
 	fresh, _ := s.frontView()
 	if first == updated || topics == fresh {
 		t.Fatal("expired ranking returned without a write")

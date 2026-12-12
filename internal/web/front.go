@@ -10,6 +10,7 @@ import (
 
 	"github.com/pders01/fwrd/internal/editorial"
 	"github.com/pders01/fwrd/internal/storage"
+	"github.com/pders01/fwrd/internal/stories"
 	"github.com/pders01/fwrd/internal/topics"
 )
 
@@ -36,6 +37,7 @@ type headlineView struct {
 	Article *storage.Article
 	Feed    string
 	Deck    string
+	Reports []coverageLink
 }
 
 type topicLink struct {
@@ -61,6 +63,7 @@ type frontData struct {
 	Lead         *storage.Article
 	LeadFeed     string
 	LeadDeck     string
+	LeadReports  []coverageLink
 	LeadDesk     string
 	LeadDeskSlug string
 	LeadTopic    string
@@ -93,15 +96,36 @@ func topicOptions() topics.Options {
 	return o
 }
 
-func editorialOptions() editorial.Options {
-	o := editorial.DefaultOptions()
-	o.Now = time.Now()
-	return o
+// Keep links, source labels and the edition in the same immutable snapshot.
+// Otherwise an intervening refresh can mix two generations in one response.
+type editionView struct {
+	*editorial.Edition
+	names   map[string]string
+	stories *stories.Model
 }
 
-func buildEditorial(articles []*storage.Article, feeds []*storage.Feed) *editorial.Edition {
-	opts := editorialOptions()
-	return editorial.Build(articles, feeds, &opts)
+type coverageLink struct {
+	Article *storage.Article
+	Feed    string
+}
+
+func (e *editionView) links(items []stories.Item) []coverageLink {
+	var links []coverageLink
+	for _, item := range items {
+		links = append(links, coverageLink{Article: item.Article, Feed: e.names[item.Article.FeedID]})
+	}
+	return links
+}
+
+func buildEditorial(articles []*storage.Article, feeds []*storage.Feed, now time.Time) *editionView {
+	opts := editorial.DefaultOptions()
+	opts.Now = now
+	edition := editorial.Build(articles, feeds, &opts)
+	names := make(map[string]string, len(feeds))
+	for _, feed := range feeds {
+		names[feed.ID] = feedLabel(feed)
+	}
+	return &editionView{Edition: edition, names: names, stories: edition.ClusterStories(feeds, stories.Options{Now: now})}
 }
 
 // Rankings age even in a quiet database. Expire sooner when a future
@@ -119,37 +143,29 @@ func nextEditionChange(now time.Time, articles []*storage.Article) time.Time {
 // editorialView returns the stable-desk edition, cached against WriteGen just
 // like the compatibility topic model. It loads a wider candidate window so
 // composition can apply source caps before selecting the final 400 stories.
-func (s *Server) editorialView() (edition *editorial.Edition, names map[string]string) {
-	gen := s.store.WriteGen()
-
+func (s *Server) editorialView() *editionView {
 	s.frontMu.Lock()
 	defer s.frontMu.Unlock()
+	gen := s.store.WriteGen()
 	now := time.Now()
-	if s.editionValid && s.editionGen == gen && now.Before(s.editionExpires) {
-		return s.editionModel, s.editionNames
+	if s.editionModel != nil && s.editionGen == gen && now.Before(s.editionExpires) {
+		return s.editionModel
 	}
 	articles, err := s.store.GetArticles("", frontCandidates)
+	var feeds []*storage.Feed
+	if err == nil {
+		feeds, err = s.store.GetAllFeeds()
+	}
 	if err != nil {
-		if s.editionValid {
-			return s.editionModel, s.editionNames
+		if s.editionModel != nil {
+			return s.editionModel
 		}
-		return buildEditorial(nil, nil), map[string]string{}
+		return buildEditorial(nil, nil, now)
 	}
-	feeds, err := s.store.GetAllFeeds()
-	if err != nil {
-		if s.editionValid {
-			return s.editionModel, s.editionNames
-		}
-		return buildEditorial(nil, nil), map[string]string{}
-	}
-	names = make(map[string]string, len(feeds))
-	for _, feed := range feeds {
-		names[feed.ID] = feedLabel(feed)
-	}
-	edition = buildEditorial(articles, feeds)
+	s.editionModel = buildEditorial(articles, feeds, now)
 	s.editionExpires = nextEditionChange(now, articles)
-	s.editionModel, s.editionNames, s.editionGen, s.editionValid = edition, names, gen, true
-	return edition, names
+	s.editionGen = gen
+	return s.editionModel
 }
 
 // frontView returns the front-page topic model and feed-name map, rebuilding
@@ -186,12 +202,14 @@ func (s *Server) frontView() (model *topics.Model, names map[string]string) {
 // blocks with emergent topics as secondary labels. The edition is memoized by
 // WriteGen so read/star state stays fresh without rebuilding per request.
 func (s *Server) handleFront(w http.ResponseWriter, r *http.Request) {
-	edition, names := s.editorialView()
-
+	edition := s.editorialView()
+	names := edition.names
+	reports := func(id string) []coverageLink { return edition.links(edition.stories.OtherReports(id)) }
 	data := frontData{Now: time.Now(), HasContent: edition.Diagnostics.Selected > 0}
 	data.Flash = takeFlash(w, r)
 	if edition.Lead != nil {
 		data.Lead = edition.Lead
+		data.LeadReports = reports(edition.Lead.ID)
 		data.LeadFeed = names[edition.Lead.FeedID]
 		data.LeadDeck = excerpt(articleBody(edition.Lead), deckLen)
 		if desk, topic := edition.TopicForArticle(edition.Lead.ID); desk != nil {
@@ -225,11 +243,11 @@ func (s *Server) handleFront(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			if sv.Spotlight == nil {
-				sv.Spotlight = &headlineView{Article: article, Feed: names[article.FeedID], Deck: excerpt(articleBody(article), sectionDeckLen)}
+				sv.Spotlight = &headlineView{Article: article, Feed: names[article.FeedID], Deck: excerpt(articleBody(article), sectionDeckLen), Reports: reports(article.ID)}
 				continue
 			}
 			if len(sv.Headlines) < headlinesPerSection-1 {
-				sv.Headlines = append(sv.Headlines, headlineView{Article: article, Feed: names[article.FeedID]})
+				sv.Headlines = append(sv.Headlines, headlineView{Article: article, Feed: names[article.FeedID], Reports: reports(article.ID)})
 			}
 		}
 		shown := len(sv.Headlines)
@@ -270,7 +288,8 @@ func (s *Server) handleTopic(w http.ResponseWriter, r *http.Request) {
 // handleDesk renders a stable editorial desk. Empty desks remain valid URLs so
 // navigation does not disappear with the current corpus.
 func (s *Server) handleDesk(w http.ResponseWriter, r *http.Request) {
-	edition, names := s.editorialView()
+	edition := s.editorialView()
+	names := edition.names
 	section := edition.ByDesk(r.PathValue("slug"))
 	if section == nil {
 		http.NotFound(w, r)

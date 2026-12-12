@@ -130,6 +130,17 @@ management lives at `/feeds`. Unlike the TUI — which converts HTML to terminal
 markdown — the web view renders article content
 as sanitized HTML, the form it was authored in.
 
+Expand **Also reported by** under a front-page headline to see the newest
+report from each other source covering that event. Opening the list doesn't
+mark anything read or remove any headlines. In the reader, these reports
+appear after the article, followed by **Related coverage** when available:
+up to three other stories about the subject, not necessarily the same event.
+
+Both lists use the current edition, not the entire archive. Related links
+come from other sources within seven days of the article. The reader leaves
+a section out when there isn't a strong match. No model or JavaScript is
+required.
+
 ```bash
 ./fwrd serve                         # https://127.0.0.1:8080 (self-signed)
 ./fwrd serve --addr 127.0.0.1:9000     # custom loopback address
@@ -199,7 +210,7 @@ fwrd edition diagnostics
 fwrd edition diagnostics --json
 ```
 
-**Experimental story preview.** A topic can recur for months. A story groups
+**Story diagnostics.** A topic can recur for months. A story groups
 reports of a specific event, even when the feeds belong to different desks.
 Inspect the current selection without changing the front page or ranking:
 

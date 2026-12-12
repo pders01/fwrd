@@ -31,6 +31,7 @@
 {{if .LeadDesk}}<p class="story-kicker"><a href="/desk/{{.LeadDeskSlug}}">{{.LeadDesk}}</a>{{if .LeadTopic}} <span>{{.LeadTopic}}</span>{{end}} <span>Lead story</span></p>{{end}}
 <a class="lead-link" href="/article?id={{.Lead.ID}}"><h1 class="lead-hl">{{if .Lead.Title}}{{.Lead.Title}}{{else}}(untitled){{end}}</h1></a>
 <p class="byline">{{.LeadFeed}}{{if not .Lead.Published.IsZero}} · <time>{{date .Lead.Published}}</time>{{end}}</p>
+{{template "also-reported" .LeadReports}}
 </div>
 <div class="lead-summary">
 {{if .LeadDeck}}<p class="deck">{{.LeadDeck}}</p>{{end}}
@@ -52,6 +53,7 @@
 <a href="/article?id={{.Article.ID}}"><h3>{{if .Article.Title}}{{.Article.Title}}{{else}}(untitled){{end}}</h3></a>
 <p class="byline">{{.Feed}}{{if not .Article.Published.IsZero}} · {{date .Article.Published}}{{end}}</p>
 {{if .Deck}}<p class="section-deck">{{.Deck}}</p>{{end}}
+{{template "also-reported" .Reports}}
 </article>
 {{end}}
 {{if .Headlines}}
@@ -60,6 +62,7 @@
 <li class="{{if .Article.Read}}read{{end}}{{if .Article.Starred}} starred{{end}}">
 <a href="/article?id={{.Article.ID}}">{{if .Article.Title}}{{.Article.Title}}{{else}}(untitled){{end}}</a>
 <span class="byline">{{.Feed}}{{if not .Article.Published.IsZero}} · {{date .Article.Published}}{{end}}</span>
+{{template "also-reported" .Reports}}
 </li>
 {{end}}
 </ul>

@@ -135,7 +135,8 @@ stable desks, and exposes diagnostic reports. `topics` clusters article text
 into cross-source developing topics used within that composition.
 
 ### internal/stories
-Only `edition stories` calls `Edition.ClusterStories`. It reuses editorial
+The web reader and `edition stories` call `Edition.ClusterStories` after
+selection, without changing ranking or article counts. It reuses editorial
 selection and subscription-host identities, then compares articles across
 desks. Undated and future articles remain standalone. The 400-article cap
 bounds pairwise scoring to 79,800 comparisons. Feature extraction is bounded
@@ -150,7 +151,15 @@ qualifies. Stable article ID ordering breaks ties. The headline maximizes
 total pair score, breaking ties by recency then ID. Membership fingerprints
 identify a set of articles, not an event across editions.
 
-The preview is derived in memory; no storage or IPC schema changes are
+The web cache keeps the selected articles, source names and story model in
+one snapshot. The front page links one report per other source. For each
+reader request the model can also compare that article with up to 399 other
+selected reports, reusing title and summary features. It requires shared
+subject terms and excludes the same story, source, normalized permalink and
+reports more than a week apart. Suggestions are capped at three, one per
+source and story, with ties broken by date proximity then article ID.
+
+The model is derived in memory; no storage or IPC schema changes are
 needed. Run `go test ./internal/stories -bench Edition400 -benchmem` to
 measure grouping independently of fetching, selection and rendering.
 

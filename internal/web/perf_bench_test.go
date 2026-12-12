@@ -3,6 +3,7 @@ package web
 import (
 	"os"
 	"testing"
+	"time"
 
 	"github.com/pders01/fwrd/internal/storage"
 )
@@ -63,7 +64,7 @@ func BenchmarkFrontPage(b *testing.B) {
 		if err != nil {
 			b.Fatalf("get feeds: %v", err)
 		}
-		_ = buildEditorial(arts, feeds)
+		_ = buildEditorial(arts, feeds, time.Now())
 	}
 }
 

@@ -26,7 +26,6 @@ import (
 	"github.com/pders01/fwrd/internal/audit"
 	"github.com/pders01/fwrd/internal/config"
 	"github.com/pders01/fwrd/internal/control"
-	"github.com/pders01/fwrd/internal/editorial"
 	"github.com/pders01/fwrd/internal/feed"
 	"github.com/pders01/fwrd/internal/opml"
 	"github.com/pders01/fwrd/internal/search"
@@ -73,7 +72,7 @@ type Server struct {
 	requestWG  sync.WaitGroup
 
 	// The compatibility topic model and stable-desk edition are pure functions
-	// of stored data. Both caches rebuild only when Store.WriteGen advances.
+	// of stored data and time. Expiry and Store.WriteGen invalidate both.
 	frontMu        sync.Mutex
 	frontGen       uint64
 	frontExpires   time.Time
@@ -83,9 +82,7 @@ type Server struct {
 	frontNames     map[string]string
 
 	editionGen   uint64
-	editionValid bool
-	editionModel *editorial.Edition
-	editionNames map[string]string
+	editionModel *editionView
 }
 
 // NewServer wires handlers over the given backends. manager drives feed

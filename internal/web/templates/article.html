@@ -38,5 +38,17 @@
 </section>
 {{end}}
 </article>
+{{with .Reports}}
+<section class="reader-coverage">
+<h2>Also reported by</h2>
+{{template "coverage-links" .}}
+</section>
+{{end}}
+{{with .Related}}
+<section class="reader-coverage">
+<h2>Related coverage</h2>
+{{template "coverage-links" .}}
+</section>
+{{end}}
 </main>
 {{end}}

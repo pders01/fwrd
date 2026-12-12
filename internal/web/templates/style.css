@@ -32,7 +32,7 @@ body {
 /* UI chrome uses a system sans for crisp controls; prose keeps the serif. */
 .brand, .search input, button, input, .badge, .crumbs, .row-meta,
 .feed-actions, .mast-nav, .front-nav, .dateline, .byline, .more,
-.edition-brief, .section-count, .story-kicker, .story-state {
+.edition-brief, .section-count, .story-kicker, .story-state, .also-reported > summary {
   font-family: var(--ui-font, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
 }
 a { color: var(--fg); text-decoration: none; }
@@ -260,12 +260,12 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0
 .section-lead.read h3 { color: var(--muted); font-weight: 500; }
 .section-lead.starred h3::before { content: "★ "; color: var(--accent); }
 .headlines { list-style: none; margin: 0; padding: 0; }
-.headlines li { padding: 0.62rem 0; border-bottom: 1px solid var(--border); }
-.headlines li > a { display: block; font-weight: 650; font-size: 1rem; line-height: 1.22; }
-.headlines li > a:hover { color: var(--accent); }
-.headlines li .byline { margin-top: 0.2rem; }
-.headlines li.read > a { color: var(--muted); font-weight: 400; }
-.headlines li.starred > a::before,
+.headlines > li { padding: 0.62rem 0; border-bottom: 1px solid var(--border); }
+.headlines > li > a { display: block; font-weight: 650; font-size: 1rem; line-height: 1.22; }
+.headlines > li > a:hover { color: var(--accent); }
+.headlines > li > .byline { margin-top: 0.2rem; }
+.headlines > li.read > a { color: var(--muted); font-weight: 400; }
+.headlines > li.starred > a::before,
 ul.article-list li.starred > a::before { content: "★ "; color: var(--accent); }
 .more { margin: 0.65rem 0 0; font-size: 0.78rem; letter-spacing: 0.04em; }
 .more a { color: var(--accent); }
@@ -278,6 +278,51 @@ ul.article-list li.starred > a::before { content: "★ "; color: var(--accent); 
   .lead-summary { padding: 0; border-left: 0; }
   .sections { grid-template-columns: 1fr; gap: 2rem; }
 }
+
+/* Same-event links stay folded on the front page. The reader uses the
+   same list with full-width rules and larger headlines after the prose. */
+.also-reported {
+  margin-block-start: 0.4rem;
+  overflow-wrap: anywhere;
+}
+.also-reported > summary {
+  cursor: pointer;
+  padding-block: 0.25rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.also-reported > summary::marker { color: var(--accent); }
+.also-reported > summary:hover { text-decoration: underline; }
+.also-reported .coverage-links {
+  border-inline-start: 2px solid var(--accent);
+  margin-block: 0.4rem;
+  padding-inline-start: 0.85rem;
+  font-size: 0.96rem;
+}
+.coverage-links {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+.coverage-links > li { padding-block: 0.5rem; }
+.coverage-links > li + li { border-block-start: 1px solid var(--border); }
+.coverage-links a { display: block; font-weight: 600; }
+.coverage-links a:hover { text-decoration-color: var(--accent); }
+.coverage-links .byline { margin-block-start: 0.25rem; }
+.reader-coverage {
+  border-block-start: 3px double var(--ink-rule);
+  margin-block-start: 2rem;
+  padding-block-start: 0.75rem;
+}
+.reader-coverage h2 {
+  margin: 0 0 0.45rem;
+  font-size: 1.35rem;
+  line-height: 1.2;
+}
+.reader-coverage .coverage-links > li { padding-block: 0.8rem; }
 
 /* ============================ inner pages =========================== */
 

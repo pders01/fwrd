@@ -1,0 +1,19 @@
+{{define "also-reported"}}
+{{with .}}
+<details class="also-reported">
+<summary>Also reported by {{if eq (len .) 1}}{{(index . 0).Feed}}{{else}}{{len .}} other sources{{end}}</summary>
+{{template "coverage-links" .}}
+</details>
+{{end}}
+{{end}}
+
+{{define "coverage-links"}}
+<ul class="coverage-links" role="list">
+{{range .}}
+<li>
+<a href="/article?id={{.Article.ID}}">{{if .Article.Title}}{{.Article.Title}}{{else}}(untitled){{end}}</a>
+<span class="byline">{{.Feed}}{{if not .Article.Published.IsZero}} · <time datetime="{{.Article.Published.Format "2006-01-02T15:04:05Z07:00"}}">{{date .Article.Published}}</time>{{end}}</span>
+</li>
+{{end}}
+</ul>
+{{end}}
