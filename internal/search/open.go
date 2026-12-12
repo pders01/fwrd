@@ -11,7 +11,7 @@ import (
 // Open never passes an empty path to Bleve: it would select the persistent
 // default index, including for ephemeral stores.
 func Open(store *storage.Store, db config.DatabaseConfig) (Searcher, error) {
-	if db.Path == storage.MemoryPath || db.Path == "" {
+	if !store.HasPersistentStore() || db.Path == storage.MemoryPath || db.Path == "" {
 		return NewEngine(store), nil
 	}
 	path := db.SearchIndex

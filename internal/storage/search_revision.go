@@ -10,6 +10,16 @@ import (
 
 var revisionKey = []byte("search_revision_v1")
 
+// HasPersistentStore is true only for the process owning an on-disk database.
+// A memory store also uses bbolt, but must never reconcile a persistent index.
+func (s *Store) HasPersistentStore() bool {
+	if s == nil {
+		return false
+	}
+	b, ok := s.backend.(*boltBackend)
+	return ok && b.tempPath == ""
+}
+
 // SearchRevision is local-only: only the database owner maintains Bleve.
 // A nonce distinguishes restores, forks and databases at the same sequence.
 type SearchRevision struct {

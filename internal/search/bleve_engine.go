@@ -111,6 +111,9 @@ func newBleveEngine(store *storage.Store, indexPath string, permissive bool) (Se
 }
 
 func openEngine(store *storage.Store, indexPath string, permissive bool) (*bleveEngine, error) {
+	if !store.HasPersistentStore() {
+		return nil, errors.New("search index requires a persistent local database")
+	}
 	if indexPath == "" {
 		return nil, errors.New("explicit index path required")
 	}

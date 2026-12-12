@@ -365,8 +365,12 @@ func TestCloseCancelsThemeReaderDrainsWorkersAndRejectsLateCommands(t *testing.T
 
 func TestAppCloseReleasesOwnedBleveIndexForReuse(t *testing.T) {
 	app := commandTestApp(t)
-	path := filepath.Join(t.TempDir(), "index.bleve")
-	engine, err := search.NewBleveEngine(app.store, path)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "index.bleve")
+	store, err := storage.NewStore(filepath.Join(dir, "reader.db"))
+	require.NoError(t, err)
+	defer store.Close()
+	engine, err := search.NewBleveEngine(store, path)
 	require.NoError(t, err)
 	app.searchEngine, app.ownedResources = engine, engine.(interface{ Close() error })
 	late := app.performSearch("query")
@@ -377,7 +381,7 @@ func TestAppCloseReleasesOwnedBleveIndexForReuse(t *testing.T) {
 	}
 	wg.Wait()
 	require.Nil(t, late())
-	reopened, err := search.NewBleveEngine(app.store, path)
+	reopened, err := search.NewBleveEngine(store, path)
 	require.NoError(t, err, "App.Close must release the on-disk Bleve lock")
 	require.NoError(t, reopened.(interface{ Close() error }).Close())
 }

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/blevesearch/bleve/v2"
+	"github.com/pders01/fwrd/internal/config"
 	"github.com/pders01/fwrd/internal/storage"
 	"github.com/stretchr/testify/require"
 )
@@ -88,4 +89,25 @@ func TestIndexMaintenance(t *testing.T) {
 	require.EqualValues(t, 1, status.Documents)
 	_, err = Maintain(store, path, "verify")
 	require.NoError(t, err)
+}
+
+func TestMemoryStoreCannotReconcileDiskIndexWithStaleConfig(t *testing.T) {
+	store, b, path := testBleve(t)
+	f := &storage.Feed{ID: "first", Title: "persistent"}
+	require.NoError(t, store.SaveFeed(f))
+	b.OnDataUpdated(f, nil)
+	require.NoError(t, b.Close())
+
+	memory, err := storage.NewStore(storage.MemoryPath)
+	require.NoError(t, err)
+	defer memory.Close()
+	cfg := config.DatabaseConfig{Path: "stale.db", SearchIndex: path}
+	engine, err := Open(memory, cfg)
+	require.NoError(t, err)
+	require.IsType(t, &Engine{}, engine)
+	_, err = Maintain(memory, path, "rebuild")
+	require.Error(t, err)
+	status, err := Maintain(store, path, "verify")
+	require.NoError(t, err)
+	require.EqualValues(t, 1, status.Documents)
 }
