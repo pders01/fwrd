@@ -12,6 +12,7 @@ import (
 
 	"github.com/pders01/fwrd/internal/debuglog"
 	"github.com/pders01/fwrd/internal/service"
+	"github.com/pders01/fwrd/internal/terminaltext"
 	"github.com/spf13/cobra"
 )
 
@@ -71,6 +72,50 @@ func isVersionedPkgPath(p string) bool {
 		}
 	}
 	return false
+}
+
+func runServiceStatus(cmd *cobra.Command, _ []string) error {
+	status, err := service.Inspect(commandContext(cmd))
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprint(cmd.OutOrStdout(), formatServiceStatus(&status))
+	return err
+}
+
+func formatServiceStatus(s *service.Status) string {
+	var out strings.Builder
+	field := func(label, value string) {
+		value = strings.NewReplacer("\n", " ", "\t", " ").Replace(terminaltext.Safe(value))
+		if value == "" {
+			value = "unknown"
+		}
+		fmt.Fprintf(&out, "%s: %s\n", label, value)
+	}
+	field("Service", s.State)
+	if s.PID > 0 {
+		field("PID", strconv.Itoa(s.PID))
+	}
+	if s.Program != "" || s.PID > 0 {
+		field("Launch path", s.Program)
+		field("Installed version", s.InstalledVersion)
+	}
+	if s.PID > 0 {
+		field("Running version", s.RunningVersion)
+		if s.RunningPath != "" {
+			field("Running binary", s.RunningPath)
+		}
+		switch s.Comparison {
+		case service.Current:
+			field("Restart needed", "no")
+		case service.RestartNeeded:
+			field("Restart needed", "yes (the installed binary has changed)")
+			field("Restart with", s.RestartCommand)
+		default:
+			field("Restart needed", "unknown (could not compare executables)")
+		}
+	}
+	return out.String()
 }
 
 func runServiceUninstall(_ *cobra.Command, _ []string) error {

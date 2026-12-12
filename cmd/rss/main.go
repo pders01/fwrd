@@ -145,6 +145,7 @@ func init() {
 	serviceInstallCmd.Flags().StringVar(&svcTLSKey, "tls-key", "", "path to the TLS private key (PEM); requires --tls-cert")
 	serviceCmd.AddCommand(serviceInstallCmd)
 	serviceCmd.AddCommand(serviceUninstallCmd)
+	serviceCmd.AddCommand(serviceStatusCmd)
 
 	// Add commands
 	rootCmd.AddCommand(versionCmd)
@@ -173,7 +174,7 @@ use local IPC. Non-loopback serving requires authentication or an explicit
 
 var serviceCmd = &cobra.Command{
 	Use:   "service",
-	Short: "Install or remove fwrd as a background web service",
+	Short: "Manage the fwrd background web service",
 	Long: `service manages a per-user background service that runs "fwrd serve":
 a systemd user unit on Linux, a launchd LaunchAgent on macOS. It installs
 under your home directory and needs no root.`,
@@ -183,6 +184,13 @@ var serviceInstallCmd = &cobra.Command{
 	Use:   "install",
 	Short: "Install and start the fwrd web service for the current user",
 	RunE:  runServiceInstall,
+}
+
+var serviceStatusCmd = &cobra.Command{
+	Use:   "status",
+	Short: "Show the managed service and check whether it needs a restart",
+	Args:  cobra.NoArgs,
+	RunE:  runServiceStatus,
 }
 
 var serviceUninstallCmd = &cobra.Command{

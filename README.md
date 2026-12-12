@@ -386,8 +386,21 @@ launchd LaunchAgent on macOS. No root; it writes under your home directory.
 
 ```bash
 ./fwrd service install     # private default: 127.0.0.1:8080, HTTPS on
+./fwrd service status      # compare the running and installed executables
 ./fwrd service uninstall
 ```
+
+After an upgrade, `fwrd service status` checks the managed process against the
+binary at its configured launch path, not whichever CLI is first on `PATH`.
+It compares device and inode so a replaced executable or retargeted Homebrew
+symlink is detected even if the version string hasn't changed. If a restart is
+needed, it prints the platform-specific command without running it.
+
+Version labels come from release build metadata. On macOS an unlinked old
+binary may instead have a labeled Homebrew path estimate. Missing metadata
+or an unverifiable comparison is reported as `unknown`. Status does not open
+the database or probe HTTP readiness, and does not track manual `fwrd serve`
+processes.
 
 `install` writes the unit/plist (pointing at the running binary, forwarding
 any `--config`/`--db` you pass), then enables and starts it. Override the bind,
