@@ -103,26 +103,6 @@ func assignFeedDesk(ctx context.Context, sess *control.Session, urlOrID, deskID 
 	return updated, desk, nil
 }
 
-func reportEditionDiagnostics(_ *cobra.Command, _ []string) error {
-	return withSession(false, func(sess *control.Session) error {
-		articles, err := sess.Store.GetArticles("", editorial.DefaultCandidateLimit)
-		if err != nil {
-			return fmt.Errorf("get diagnostic candidates: %w", err)
-		}
-		feeds, err := sess.Store.GetAllFeeds()
-		if err != nil {
-			return fmt.Errorf("get feeds: %w", err)
-		}
-		opts := editorial.DefaultOptions()
-		opts.Now = time.Now()
-		edition := editorial.Build(articles, feeds, &opts)
-		if err := editorial.WriteDiagnostics(os.Stdout, edition, &opts, editionJSON); err != nil {
-			return fmt.Errorf("write diagnostics: %w", err)
-		}
-		return nil
-	})
-}
-
 func addFeed(cmd *cobra.Command, args []string) error {
 	url := args[0]
 

@@ -364,7 +364,7 @@ func init() {
 	feedCmd.AddCommand(feedExportCmd)
 	feedCmd.AddCommand(feedImportCmd)
 	feedCmd.AddCommand(feedDeskCmd)
-	editionCmd.AddCommand(editionDiagnosticsCmd)
+	editionCmd.AddCommand(editionDiagnosticsCmd, newStoriesCommand())
 	editionDiagnosticsCmd.Flags().BoolVar(&editionJSON, "json", false, "emit machine-readable JSON")
 	pluginsCmd.AddCommand(pluginsListCmd)
 

@@ -134,6 +134,26 @@ Implements the scriptable plugin runtime on top of gopher-lua:
 stable desks, and exposes diagnostic reports. `topics` clusters article text
 into cross-source developing topics used within that composition.
 
+### internal/stories
+Only `edition stories` calls `Edition.ClusterStories`. It reuses editorial
+selection and subscription-host identities, then compares articles across
+desks. Undated and future articles remain standalone. The 400-article cap
+bounds pairwise scoring to 79,800 comparisons. Feature extraction is bounded
+and keeps short names, dates and version numbers that topics need not retain.
+
+Pair scores combine corpus-weighted title overlap, phrases, capitalization
+hints, description overlap and time proximity. Matching permalinks require
+title overlap. An explicit event signature can qualify a pair below the
+score threshold within a day. Conflicting identifiers veto a match. Starting
+with the strongest cross-source pairs, groups merge only if every pair
+qualifies. Stable article ID ordering breaks ties. The headline maximizes
+total pair score, breaking ties by recency then ID. Membership fingerprints
+identify a set of articles, not an event across editions.
+
+The preview is derived in memory; no storage or IPC schema changes are
+needed. Run `go test ./internal/stories -bench Edition400 -benchmem` to
+measure grouping independently of fetching, selection and rendering.
+
 ### internal/audit
 Optional JSON-lines HTTP records cover inbound requests and shared-client
 outbound traffic. URL userinfo, fragments, and query data are redacted; paths

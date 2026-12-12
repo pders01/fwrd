@@ -199,6 +199,31 @@ fwrd edition diagnostics
 fwrd edition diagnostics --json
 ```
 
+**Experimental story preview.** A topic can recur for months. A story groups
+reports of a specific event, even when the feeds belong to different desks.
+Inspect the current selection without changing the front page or ranking:
+
+```bash
+fwrd edition stories
+fwrd edition stories --explain
+fwrd edition stories --json --explain
+fwrd edition stories --window 24h
+```
+
+The preview lists only multi-source groups. Standalone articles still count
+toward the totals. Each group uses a real headline (marked `*`), not a
+generated summary. `--explain` compares each other report to that headline.
+The score measures text and time similarity, not factual confidence. A
+specific event signature can qualify below 65/100 within 24 hours; the
+explanation names that rule. The maximum span of any group defaults to 72
+hours. A shorter `--window` also limits signature matches.
+
+Grouping runs locally on stored articles, without fetching feeds, calling
+external services, or saving story identities. It favors missed matches over
+merging unrelated events. The language heuristics are English-oriented.
+Different source hosts can carry the same wire report; counts do not imply
+independent confirmation. Read and starred state stay with each article.
+
 For new subscriptions, fwrd preserves both the URL entered by the user and any
 resolved plugin/fetch URL so source provenance remains inspectable. It records
 the subscription time and marks older or undated imported history read. New
