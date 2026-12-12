@@ -31,10 +31,11 @@ run: build
 	@echo "Running $(BINARY_NAME)..."
 	@$(BINARY_PATH)
 
-## test: Run all tests (unit and integration)
+## test: Run all tests (Go unit and integration, JavaScript toggles)
 test: test-unit test-integration test-web
 
 .PHONY: test-web
+## test-web: Run progressive enhancement tests (Node.js 18+)
 test-web:
 	@node --test internal/web/toggles.test.cjs
 

@@ -22,8 +22,11 @@ Uses Viper for unified configuration management with support for config override
 
 ### internal/control and internal/ipc
 `Session` selects a local store or an RPC-backed store for an existing serve
-process. `MutationCoordinator` serializes feed lifecycle operations and their
-search notifications. The framed JSON protocol uses Unix sockets or Windows
+process. Local sessions own one manager and mutation coordinator. The shared
+runtime starts search and plugins for writers and interactive clients, registers
+the listeners once, and stops the watcher before closing plugins and the index.
+Read-only commands skip that setup. `MutationCoordinator` serializes feed
+lifecycle operations and their search notifications. The framed JSON protocol uses Unix sockets or Windows
 named pipes, with database identity checks, cancellation, resource budgets,
 and bounded transport recovery.
 
@@ -44,18 +47,25 @@ Manages media playback and URL handling:
 - Media types: Detects media types from URLs and file extensions
 
 ### internal/search
-- **Bleve engine**: Used by local TUI sessions and serve when available. A new
-  or empty index is populated from storage; a nonempty index is reused and
-  updated incrementally. Startup does not rebuild every existing index
-  - Index writes are batched; batch scopes have exclusive ownership
+- **Bleve engine**: The local database owner maintains a derived index.
+  Searchable transactions advance a persistent revision in bbolt. Bleve records
+  its token only after the final batch succeeds. A missing or mismatched token
+  triggers a rebuild from storage on open, including the first open after upgrade.
+  - Workers stream committed results to one listener loop. A scope has exclusive
+    ownership and flushes at most 100 documents per batch. Intermediate flushes
+    invalidate the previous checkpoint.
+  - `fwrd index status` compares checkpoints; `verify` also checks membership
+    and document counts, not relevance or content. `rebuild` forces a refresh.
   - Default index: `~/.fwrd/index.bleve` for `~/.fwrd/fwrd.db`
   - Custom databases derive a neighboring `.bleve` path unless explicitly
     overridden through configuration
   - Search hits hydrate authoritative articles from storage
-- **Basic engine**: Store-backed scoring used by IPC-connected TUIs and as an
-  initialization fallback. It scans up to 200 recent articles per feed, so
-  coverage and scoring differ from Bleve. Serve and mutating CLI sessions
-  report index-lock errors rather than silently falling back on that error
+- **Remote search**: The TUI sends global queries to the database owner over
+  IPC. In-article queries use a local snapshot.
+- **Basic engine**: Memory stores, older IPC servers without search support,
+  and degraded indexes use store-backed scoring. It scans up to 200 recent
+  articles per feed, so coverage and scoring differ from Bleve. Index lock
+  failures are reported rather than silently starting a second writer.
 
 ### internal/storage
 Handles high-performance local data persistence:
@@ -135,9 +145,11 @@ and CLI use — a third consumer of the interface-agnostic core, not a fork of
 it. It reaches near-parity with the other front-ends:
 - **Server**: `net/http` ServeMux (Go 1.22 method+path patterns, no router
   dependency) with hardened timeouts; constructed from the same `*storage.Store`,
-  `*feed.Manager`, and `search.Searcher` `runTUI` builds. The manager is wired
-  with the searcher as a `DataListener`/`BatchScope` so feeds added or refreshed
-  via the web are indexed for search, exactly as in the TUI
+  `*feed.Manager`, and `search.Searcher` provided by the local session. HTTP
+  and IPC share one coordinator and search engine
+- **Ranking cache**: Editions and topic models expire after a write, at the
+  next future publication in the candidate set, or after a minute, whichever
+  happens first. Failed reads may reuse the last good edition.
 - **Read handlers**: feed list (with unread counts), per-feed article list
   (cursor pagination), single article, and search. Article IDs are opaque
   composite strings derived from feed and item identities, so they ride in
