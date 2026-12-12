@@ -213,3 +213,21 @@ func TestYouTubeBuiltinDirectChannelID(t *testing.T) {
 		t.Errorf("metadata: %v", info.Metadata)
 	}
 }
+
+func TestRedditURLs(t *testing.T) {
+	p, err := LoadFile("builtin/reddit.lua", Bindings{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	if p.CanHandle("https://other.example/?url=https://reddit.com/r/golang") {
+		t.Fatal("matched query instead of host")
+	}
+	for _, pair := range [][2]string{{"golang.rss", "golang.rss"}, {"golang/.rss", "golang/.rss"}, {"golang/?sort=new#recent", "golang.rss?sort=new#recent"}} {
+		const base = "https://reddit.com/r/"
+		got, err := p.EnhanceFeed(t.Context(), base+pair[0], nil)
+		if err != nil || got.FeedURL != base+pair[1] || got.Metadata["subreddit"] != "golang" {
+			t.Errorf("%v: %+v, %v", pair, got, err)
+		}
+	}
+}

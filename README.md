@@ -592,7 +592,10 @@ the channel's feed.
 ```
 
 `$XDG_CONFIG_HOME/fwrd/plugins/` overrides the directory shown above when
-`XDG_CONFIG_HOME` is set. Bundled defaults are seeded when missing.
+`XDG_CONFIG_HOME` is set. Bundled defaults are seeded when the plugin directory is first created.
+Existing scripts are never overwritten on upgrade. To update the Reddit URL
+handler, copy `internal/plugins/lua/builtin/reddit.lua` over your installed
+copy after saving any custom edits.
 
 The **local TUI** watches this directory: edits reload plugins and deleting a
 file unregisters its plugin. `serve` loads plugins at startup and must be

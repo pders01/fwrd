@@ -9,20 +9,19 @@ return {
   priority = 50,
 
   can_handle = function(url)
-    return string.find(url, "://www.reddit.com/r/", 1, true) ~= nil
-        or string.find(url, "://reddit.com/r/", 1, true) ~= nil
+    return regex.match("^https?://(?:www[.])?reddit[.]com/r/", string.lower(url)) ~= nil
   end,
 
   enhance = function(url)
-    local trimmed = url
-    if string.sub(trimmed, -1) == "/" then
-      trimmed = string.sub(trimmed, 1, -2)
+    local path, suffix = string.match(url, "^([^?#]*)(.*)$")
+    path = string.gsub(path, "/+$", "")
+    local subreddit = string.match(path, "/r/([^/.]+)") or "unknown"
+    if string.sub(string.lower(path), -4) ~= ".rss" then
+      path = path .. ".rss"
     end
 
-    local subreddit = regex.match("/r/([^/]+)", url) or "unknown"
-
     return {
-      feed_url    = trimmed .. ".rss",
+      feed_url    = path .. suffix,
       title       = "Reddit - r/" .. subreddit,
       description = "Posts from r/" .. subreddit .. " subreddit",
       metadata    = { subreddit = subreddit },
