@@ -1,0 +1,16 @@
+# Narrow event expressions, not synonyms for general prose. Avoid ambiguous
+# single words such as "buys", "leaves", "down", "grounds" or "files".
+[events]
+resignation = ["resigns", "resigned", "resign", "resignation", "steps down", "stepped down", "step down", "stands down", "stood down"]
+dismissal = ["dismissed", "was fired", "is fired", "was sacked", "is sacked", "removed from office"]
+bankruptcy = ["files for bankruptcy", "filed for bankruptcy", "files for bankruptcy protection", "seeks bankruptcy protection", "filed for chapter 11"]
+flight_suspension = ["grounds flights", "grounds all flights", "flights grounded", "suspend departures", "suspends departures", "suspends all flights", "halt departures", "halts departures"]
+outage = ["outage", "service interruption", "goes offline", "went offline", "service disruption"]
+rate_increase = ["raises interest rates", "hikes interest rates", "raises rates", "hikes rates", "increases borrowing costs"]
+rate_cut = ["cuts interest rates", "lowers interest rates", "cuts rates", "reduces borrowing costs"]
+
+# These cues can prevent an inference, never create one.
+[qualifiers]
+denied = ["denies", "denied", "not", "never", "no", "rules out", "ruled out", "refuses to", "won't", "isn't", "doesn't"]
+speculative = ["may", "might", "could", "would", "expected", "reportedly", "likely", "unlikely", "rumors", "rumours", "considering", "considers"]
+proposed = ["calls for", "urges", "urged", "plans to", "set to", "asked to", "will", "should", "must"]

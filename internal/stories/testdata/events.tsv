@@ -1,0 +1,27 @@
+# event	source	headline
+exit	A	Talia Flores resigns from Crestline charity
+exit	B	Crestline charity director Talia Flores steps down
+rumor	C	Talia Flores expected to resign from Crestline charity
+denial	D	Talia Flores denies Crestline charity resignation
+other	E	Helena Flores steps down from Crestline charity
+air	A	Ice storm grounds flights at Beacon airport
+air	B	Beacon airport suspends departures amid ice storm
+snow	C	Snow grounds flights at Falcon airport
+plans	D	Will Beacon airport suspend departures after ice storm?
+debt	A	Pine Street Furnishings files for bankruptcy
+debt	B	Furniture chain Pine Street Furnishings seeks bankruptcy protection
+buyout	C	Pine Street Furnishings buys rival after bankruptcy scare
+power	A	River district outage disrupts Easton hospital
+power	B	Service interruption at Easton hospital in river district
+cyber	C	Weston hospital goes offline following cyberattack
+rates	A	Norland central bank raises rates by 25 basis points
+rates	B	Norland central bank hikes interest rates by 25 basis points
+ratesdown	C	Norland central bank cuts rates by 25 basis points
+larger	D	Norland central bank hikes rates by 50 basis points
+ousted	A	Orion city treasurer Jules Wong removed from office
+ousted	B	Jules Wong is sacked as Orion city treasurer
+resignation	C	Orion city treasurer Jules Wong resigns
+question	D	Should Orion city treasurer Jules Wong resign?
+changes	A	Museum director steps down in Salem
+newjob	B	New Salem museum director takes over
+energy	C	Transformer steps down voltage at Salem power plant

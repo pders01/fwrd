@@ -23,7 +23,8 @@ type Item struct {
 type Options struct {
 	Now           time.Time
 	Window        time.Duration
-	NearMissLimit int // zero disables rejected-pair diagnostics
+	NearMissLimit int         // zero disables rejected-pair diagnostics
+	Vocabulary    *Vocabulary // nil preserves the ordinary matcher
 }
 
 const DefaultWindow = 72 * time.Hour
@@ -45,6 +46,8 @@ type Model struct {
 	Stories         []*Story // includes singletons
 	Window          time.Duration
 	NearMisses      []NearMiss
+	Vocabulary      string
+	Recognized      int
 	byID, byArticle map[string]*Story
 }
 
@@ -55,6 +58,7 @@ type document struct {
 	Item
 	features
 	titleWeight int
+	hint        *eventHint
 }
 type edge struct{ a, b, score int }
 
@@ -66,6 +70,9 @@ func Build(items []Item, opts Options) *Model {
 		opts.Window = DefaultWindow
 	}
 	m := &Model{Window: opts.Window, byID: make(map[string]*Story), byArticle: make(map[string]*Story)}
+	if opts.Vocabulary != nil {
+		m.Vocabulary = opts.Vocabulary.language
+	}
 	docs := make([]document, 0, len(items))
 	var singles []Item
 	for _, item := range items {
@@ -77,7 +84,14 @@ func Build(items []Item, opts Options) *Model {
 			singles = append(singles, item)
 			continue
 		}
-		docs = append(docs, document{Item: item, features: extract(item)})
+		doc := document{Item: item, features: extract(item)}
+		if opts.Vocabulary != nil {
+			doc.hint = opts.Vocabulary.recognize(a.Title)
+			if doc.hint != nil {
+				m.Recognized++
+			}
+		}
+		docs = append(docs, doc)
 	}
 	slices.SortFunc(docs, func(a, b document) int { return cmp.Compare(a.Article.ID, b.Article.ID) })
 	weights := titleWeights(docs)

@@ -10,18 +10,19 @@ import (
 // Evidence is an inspectable similarity score, not a probability that the
 // reports are true or independent. Components are normalized to 0–100 before weighting.
 type Evidence struct {
-	Rejection   string   `json:"rejection,omitempty"`
-	Score       int      `json:"score"`
-	Title       int      `json:"title_similarity"`
-	Phrase      int      `json:"phrase_similarity"`
-	Name        int      `json:"name_similarity"`
-	Description int      `json:"description_similarity"`
-	Time        int      `json:"time_similarity"`
-	Signature   string   `json:"event_signature,omitempty"`
-	SameURL     bool     `json:"same_permalink"`
-	Anchors     []string `json:"shared_name_hints,omitempty"`
-	Terms       []string `json:"shared_terms,omitempty"`
-	Phrases     []string `json:"shared_phrases,omitempty"`
+	Concepts    *[2]ConceptEvidence `json:"concepts,omitempty"`
+	Rejection   string              `json:"rejection,omitempty"`
+	Score       int                 `json:"score"`
+	Title       int                 `json:"title_similarity"`
+	Phrase      int                 `json:"phrase_similarity"`
+	Name        int                 `json:"name_similarity"`
+	Description int                 `json:"description_similarity"`
+	Time        int                 `json:"time_similarity"`
+	Signature   string              `json:"event_signature,omitempty"`
+	SameURL     bool                `json:"same_permalink"`
+	Anchors     []string            `json:"shared_name_hints,omitempty"`
+	Terms       []string            `json:"shared_terms,omitempty"`
+	Phrases     []string            `json:"shared_phrases,omitempty"`
 }
 
 // Weights are quantized once so scoring and tie breaks never depend on map
@@ -80,6 +81,9 @@ func similarity(a, b *document, window time.Duration, weights map[string]int, ex
 		return e
 	}
 	e.Rejection = conflict(a, b)
+	if explain && a.hint != nil && b.hint != nil {
+		e.Concepts = &[2]ConceptEvidence{a.hint.ConceptEvidence, b.hint.ConceptEvidence}
+	}
 	if !explain && e.Rejection != "" {
 		return e
 	}
@@ -101,7 +105,8 @@ func similarity(a, b *document, window time.Duration, weights map[string]int, ex
 		e.Rejection = "different names in the same headline template"
 	}
 	weakTitle := e.Title < 35 && (gap > 24*time.Hour || len(a.events) == 0 || len(b.events) == 0)
-	if !explain && (e.Rejection != "" || weakTitle) {
+	semantic := gap <= 24*time.Hour && e.Rejection == "" && vocabularyMatch(a, b)
+	if !explain && (e.Rejection != "" || weakTitle && !semantic) {
 		return Evidence{}
 	}
 	pairs, _ := overlap(a.phrases, b.phrases, nil, phrases)
@@ -112,6 +117,9 @@ func similarity(a, b *document, window time.Duration, weights map[string]int, ex
 	}
 	if gap <= 24*time.Hour && e.Rejection == "" {
 		e.Signature = eventSignature(a, b, pairs)
+		if e.Signature == "" && semantic {
+			e.Signature = "shared concept, name and context"
+		}
 	}
 	if e.Rejection == "" && e.Signature == "" {
 		switch {
@@ -152,6 +160,14 @@ func similarity(a, b *document, window time.Duration, weights map[string]int, ex
 }
 
 func conflict(a, b *document) string {
+	if a.hint != nil && b.hint != nil {
+		if a.hint.Concept != b.hint.Concept {
+			return "different event concepts"
+		}
+		if a.hint.Assertion != b.hint.Assertion {
+			return "incompatible event assertions"
+		}
+	}
 	if a.negative != b.negative {
 		return "different polarity"
 	}

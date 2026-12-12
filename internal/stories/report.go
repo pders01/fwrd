@@ -20,6 +20,8 @@ type Replay struct {
 // descriptions, links and reader state do not belong in diagnostic output.
 type Report struct {
 	*Replay
+	Vocabulary string        `json:"vocabulary,omitempty"`
+	Recognized *int          `json:"recognized_titles,omitempty"`
 	Window     string        `json:"window"`
 	Threshold  int           `json:"threshold"`
 	Articles   int           `json:"articles"`
@@ -62,7 +64,10 @@ func reportArticle(item Item) articleReport {
 
 // NewReport projects a model onto diagnostic data without retaining article bodies.
 func NewReport(m *Model, explain bool) Report {
-	r := Report{Window: m.Window.String(), Threshold: MinScore, Distinct: len(m.Stories), Groups: []groupReport{}}
+	r := Report{Vocabulary: m.Vocabulary, Window: m.Window.String(), Threshold: MinScore, Distinct: len(m.Stories), Groups: []groupReport{}}
+	if m.Vocabulary != "" {
+		r.Recognized = new(m.Recognized)
+	}
 	for _, s := range m.Stories {
 		r.Articles += len(s.Coverage)
 		if len(s.Coverage) == 1 {
@@ -117,6 +122,9 @@ func (r *Report) WriteText(w io.Writer, explain bool) error {
 	}
 	fmt.Fprintf(&out, "Story preview: %d articles · %d distinct stories · %.1f%% fewer headlines\n", r.Articles, r.Distinct, r.Reduction)
 	fmt.Fprintf(&out, "Multi-source groups: %d · grouped articles: %d · %d standalone\n", len(r.Groups), r.Grouped, r.Standalone)
+	if r.Recognized != nil {
+		fmt.Fprintf(&out, "Experimental vocabulary: %s · titles recognized: %d\n", r.Vocabulary, *r.Recognized)
+	}
 	if explain {
 		fmt.Fprintf(&out, "Maximum span: %s · match: %d/100 or an event signature · * representative headline\n", r.Window, r.Threshold)
 	}
@@ -158,6 +166,11 @@ func (r *Report) WriteText(w io.Writer, explain bool) error {
 func oneLine(s string) string { return strings.Join(strings.Fields(terminaltext.Safe(s)), " ") }
 
 func writeEvidence(out *strings.Builder, e *Evidence) {
+	if e.Concepts != nil {
+		for _, hint := range e.Concepts {
+			fmt.Fprintf(out, "      Concept: %s · %s (%s)\n", hint.Concept, hint.Expression, hint.Assertion)
+		}
+	}
 	if e.SameURL {
 		fmt.Fprintln(out, "      100/100 · same normalized permalink and overlapping title")
 		return
