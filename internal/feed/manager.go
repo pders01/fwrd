@@ -282,8 +282,8 @@ func (m *Manager) Subscribe(ctx context.Context, url string) (*storage.Feed, boo
 
 	articles, err = m.store.CommitFeed(feed, articles, true)
 	if errors.Is(err, storage.ErrFeedExists) {
-		current, err := m.store.GetFeed(feed.ID)
-		return current, false, err
+		current, lookupErr := m.store.GetFeed(feed.ID)
+		return current, false, lookupErr
 	}
 	if err != nil {
 		return nil, false, fmt.Errorf("saving subscription: %w", err)

@@ -34,8 +34,8 @@ func Maintain(store *storage.Store, path, operation string) (status IndexStatus,
 	}
 	defer func() { err = errors.Join(err, b.Close()) }()
 	if operation == "rebuild" {
-		if err := b.synchronize(true); err != nil {
-			return status, err
+		if rebuildErr := b.synchronize(true); rebuildErr != nil {
+			return status, rebuildErr
 		}
 	}
 	revision, err := store.SearchRevision()

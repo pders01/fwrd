@@ -78,8 +78,8 @@ func newBoltBackend(dbPath string, timeout time.Duration) (*boltBackend, error) 
 			return rebuildErr
 		}
 		if tx.Bucket(metaBucket).Get(revisionKey) == nil {
-			if err := advanceSearch(tx); err != nil {
-				return err
+			if revisionErr := advanceSearch(tx); revisionErr != nil {
+				return revisionErr
 			}
 		}
 		return buildUnreadIndexIfNeeded(tx)

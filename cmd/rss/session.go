@@ -115,8 +115,8 @@ func withSessionAndConfig(mutating, interactive bool, fn func(*control.Session, 
 		return fmt.Errorf("failed to load config: %w", err)
 	}
 
-	if err := resolveDatabase(cfg); err != nil {
-		return err
+	if resolveErr := resolveDatabase(cfg); resolveErr != nil {
+		return resolveErr
 	}
 	validatedPath := cfg.Database.Path
 	options := []control.SessionOption{

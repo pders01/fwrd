@@ -36,8 +36,8 @@ func TestReopenReconcilesUnacknowledgedCommits(t *testing.T) {
 	b = eng.(*bleveEngine)
 	defer b.Close()
 	for q, n := range map[string]int{"replacement": 1, "newtitle": 1, "oldtitle": 0} {
-		results, err := b.Search(q, 10)
-		require.NoError(t, err)
+		results, searchErr := b.Search(q, 10)
+		require.NoError(t, searchErr)
 		require.Len(t, results, n)
 	}
 	r, err := store.SearchRevision()
