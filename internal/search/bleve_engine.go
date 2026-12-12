@@ -71,9 +71,12 @@ func openOrCreateIndex(indexPath string) (idx bleve.Index, fresh bool, err error
 }
 
 type bleveEngine struct {
-	store   *storage.Store
-	idx     bleve.Index
-	pending *bleve.Batch
+	store    *storage.Store
+	idx      bleve.Index
+	pending  *bleve.Batch
+	revision storage.SearchRevision
+	events   uint64
+	syncErr  error
 	// scopeMu is held from BeginBatch through CommitBatch, not just for
 	// individual callbacks: a second refresh must never replace pending.
 	scopeMu  sync.Mutex
@@ -96,6 +99,21 @@ func NewBleveEngine(store *storage.Store, indexPath string) (Searcher, error) {
 // an explicit argument (rather than sniffing the path for the temp-dir
 // prefix) means a production path can't silently downgrade validation.
 func newBleveEngine(store *storage.Store, indexPath string, permissive bool) (Searcher, error) {
+	be, err := openEngine(store, indexPath, permissive)
+	if err != nil {
+		return nil, err
+	}
+	if err := be.synchronize(false); err != nil {
+		_ = be.Close()
+		return nil, err
+	}
+	return be, nil
+}
+
+func openEngine(store *storage.Store, indexPath string, permissive bool) (*bleveEngine, error) {
+	if indexPath == "" {
+		return nil, errors.New("explicit index path required")
+	}
 	pathHandler := validation.NewSecurePathHandler()
 	if permissive {
 		pathHandler = validation.NewPermissivePathHandler()
@@ -113,36 +131,11 @@ func newBleveEngine(store *storage.Store, indexPath string, permissive bool) (Se
 		return nil, fmt.Errorf("failed to create index directory: %w", dirErr)
 	}
 
-	// Try open first; only reindex from scratch if we had to create a new index
-	// or the existing one is empty. Incremental updates during feed refresh
-	// (via UpdateListener / BatchIndexer) keep the index in sync afterwards.
-	// The open is bounded by a timeout so a lock held by another fwrd
-	// process surfaces as ErrIndexLocked instead of hanging forever.
-	idx, freshIndex, err := openOrCreateIndex(indexPath)
+	idx, _, err := openOrCreateIndex(indexPath)
 	if err != nil {
 		return nil, err
 	}
-
-	be := &bleveEngine{store: store, idx: idx}
-
-	needsReindex := freshIndex
-	if !needsReindex {
-		if n, cErr := idx.DocCount(); cErr == nil && n == 0 {
-			needsReindex = true
-		}
-	}
-
-	if needsReindex {
-		if err := be.reindexAll(); err != nil {
-			debuglog.Errorf("reindexAll failed: %v", err)
-			_ = idx.Close()
-			return nil, err
-		}
-	} else {
-		debuglog.Infof("bleve index opened (skipping reindex)")
-	}
-	debuglog.Infof("bleve index ready at %s", indexPath)
-	return be, nil
+	return &bleveEngine{store: store, idx: idx}, nil
 }
 
 func buildIndexMapping() mapping.IndexMapping {
@@ -280,6 +273,8 @@ func (b *bleveEngine) commitBatch(batch *bleve.Batch) error {
 		return nil
 	}
 
+	// A partially committed update must never look like the prior snapshot.
+	batch.DeleteInternal(checkpointKey)
 	err := b.idx.Batch(batch)
 	if err != nil {
 		debuglog.Errorf("bleve batch index error: %v", err)
@@ -295,6 +290,9 @@ func (b *bleveEngine) Search(query string, limit int) ([]*Result, error) {
 	defer b.mu.RUnlock()
 	if b.closed {
 		return nil, errors.New("search index is closed")
+	}
+	if b.syncErr != nil {
+		return NewEngine(b.store).Search(query, limit)
 	}
 	if len(strings.TrimSpace(query)) < 2 {
 		return []*Result{}, nil
@@ -354,15 +352,9 @@ func (b *bleveEngine) Search(query string, limit int) ([]*Result, error) {
 	for _, h := range res.Hits {
 		r := &Result{Score: h.Score}
 		if id, ok := strings.CutPrefix(h.ID, docPrefixFeed); ok {
-			f := &storage.Feed{ID: id}
-			if t, ok := h.Fields["title"].(string); ok {
-				f.Title = t
-			}
-			if d, ok := h.Fields["description"].(string); ok {
-				f.Description = d
-			}
-			if u, ok := h.Fields["url"].(string); ok {
-				f.URL = u
+			f, err := b.store.GetFeed(id)
+			if err != nil {
+				continue
 			}
 			r.Feed = f
 			r.IsArticle = false
@@ -417,21 +409,23 @@ func (b *bleveEngine) OnDataUpdated(feed *storage.Feed, articles []*storage.Arti
 	if b.closed {
 		return
 	}
+	if b.syncErr != nil {
+		return
+	}
+	b.events++
 	batch := b.pending
 	if batch == nil {
 		batch = b.idx.NewBatch()
 	}
 	if err := b.writeDocuments(&batch, feed, articles); err != nil {
-		debuglog.Errorf("index documents: %v", err)
+		b.failSync(err)
 		return
 	}
 	if b.pending != nil {
 		b.pending = batch
 		return
 	}
-	if err := b.commitBatch(batch); err != nil {
-		debuglog.Errorf("index documents: %v", err)
-	}
+	b.finishUpdate(batch)
 }
 
 // DocCount reports total documents in the index.
@@ -450,46 +444,25 @@ func (b *bleveEngine) DocCount() (int, error) {
 	return int(res.Total), nil
 }
 
-// OnFeedDeleted removes the feed document and every article document
-// belonging to feedID from the bleve index.
-//
-// Each iteration always queries from offset 0: the index shrinks as
-// docs are deleted, so what was at position size on the previous call
-// is now at position 0. The maxIterations guard caps the loop in the
-// event a Delete silently fails and the same hits keep reappearing.
+// OnFeedDeleted cannot overlap an older batch that might resurrect its documents.
 func (b *bleveEngine) OnFeedDeleted(feedID string) {
-	// A delete must not be followed by resurrection from an older batch.
 	b.scopeMu.Lock()
 	defer b.scopeMu.Unlock()
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.closed {
+	if b.closed || b.syncErr != nil {
 		return
 	}
-	_ = b.idx.Delete(docIDForFeed(feedID))
-
+	b.events++
 	tq := bleve.NewTermQuery(feedID)
 	tq.SetField("feed_id")
-
-	const (
-		pageSize      = 1000
-		maxIterations = 1024 // up to ~1M article docs per feed
-	)
-	for range maxIterations {
-		req := bleve.NewSearchRequestOptions(tq, pageSize, 0, false)
-		req.Fields = []string{}
-		res, err := b.idx.Search(req)
-		if err != nil || res == nil || len(res.Hits) == 0 {
-			return
-		}
-		for _, h := range res.Hits {
-			_ = b.idx.Delete(h.ID)
-		}
-		if len(res.Hits) < pageSize {
-			return
-		}
+	if err := b.removeMatching(tq); err != nil {
+		b.failSync(err)
+		return
 	}
-	debuglog.Warnf("OnFeedDeleted hit maxIterations for feed %s; some docs may remain", feedID)
+	batch := b.idx.NewBatch()
+	batch.Delete(docIDForFeed(feedID))
+	b.finishUpdate(batch)
 }
 
 // Batch index support
@@ -511,8 +484,8 @@ func (b *bleveEngine) CommitBatch() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.pending != nil {
-		if err := b.idx.Batch(b.pending); err != nil {
-			debuglog.Errorf("Error committing batch in CommitBatch: %v", err)
+		if b.syncErr == nil {
+			b.finishUpdate(b.pending)
 		}
 		b.pending = nil
 	}

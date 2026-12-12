@@ -28,10 +28,11 @@ func testBleve(t *testing.T) (*storage.Store, *bleveEngine, string) {
 func TestBleveHydratesAuthoritativeArticle(t *testing.T) {
 	store, b, _ := testBleve(t)
 	feed := &storage.Feed{ID: "feed", Title: "Feed", URL: "https://example.test/feed"}
-	require.NoError(t, store.SaveFeed(feed))
 	article := &storage.Article{ID: "article", FeedID: feed.ID, Title: "hydrationsentinel", Content: "full reader body", MediaURLs: []string{"https://example.test/video.mp4"}, Published: time.Now().UTC().Truncate(time.Second)}
-	require.NoError(t, store.SaveArticles([]*storage.Article{article}))
+	_, err := store.CommitFeed(feed, []*storage.Article{article}, true)
+	require.NoError(t, err)
 	b.OnDataUpdated(feed, []*storage.Article{article})
+	require.NoError(t, b.syncErr)
 	// User state changes do not trigger reindexing.
 	require.NoError(t, store.MarkArticleRead(article.ID, true))
 	require.NoError(t, store.MarkArticleStarred(article.ID, true))

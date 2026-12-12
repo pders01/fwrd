@@ -77,6 +77,11 @@ func newBoltBackend(dbPath string, timeout time.Duration) (*boltBackend, error) 
 		if rebuildErr := rebuildDateIndexesIfNeeded(tx); rebuildErr != nil {
 			return rebuildErr
 		}
+		if tx.Bucket(metaBucket).Get(revisionKey) == nil {
+			if err := advanceSearch(tx); err != nil {
+				return err
+			}
+		}
 		return buildUnreadIndexIfNeeded(tx)
 	})
 
@@ -108,7 +113,10 @@ func (b *boltBackend) SaveFeed(feed *Feed) error {
 		if err != nil {
 			return err
 		}
-		return bucket.Put([]byte(feed.ID), data)
+		if err := bucket.Put([]byte(feed.ID), data); err != nil {
+			return err
+		}
+		return advanceSearch(tx)
 	})
 }
 
@@ -124,6 +132,7 @@ func (b *boltBackend) CommitFeedCounted(feed *Feed, articles []*Article, createO
 	var result FeedCommitResult
 	err := b.db.Update(func(tx *bolt.Tx) error {
 		committed := *feed
+		searchable := createOnly || len(articles) > 0
 		fb := tx.Bucket(feedsBucket)
 		if raw := fb.Get([]byte(feed.ID)); raw != nil {
 			if createOnly {
@@ -141,6 +150,7 @@ func (b *boltBackend) CommitFeedCounted(feed *Feed, articles []*Article, createO
 			if current.TitleOverride != "" {
 				committed.Title = current.TitleOverride
 			}
+			searchable = searchable || committed.Title != current.Title || committed.URL != current.URL || committed.Description != current.Description
 		} else if !createOnly {
 			return fmt.Errorf("feed not found")
 		}
@@ -157,7 +167,10 @@ func (b *boltBackend) CommitFeedCounted(feed *Feed, articles []*Article, createO
 			return putErr
 		}
 		result, err = saveArticlesTx(tx, articles, true)
-		return err
+		if err != nil || !searchable {
+			return err
+		}
+		return advanceSearch(tx)
 	})
 	if err != nil {
 		return FeedCommitResult{}, err
@@ -176,7 +189,13 @@ func (b *boltBackend) mutateFeed(id string, mutate func(*Feed)) (*Feed, error) {
 		if err := json.Unmarshal(raw, &feed); err != nil {
 			return err
 		}
+		before := feed.Title
 		mutate(&feed)
+		if feed.Title != before {
+			if err := advanceSearch(tx); err != nil {
+				return err
+			}
+		}
 		data, err := json.Marshal(&feed)
 		if err != nil {
 			return err
@@ -289,7 +308,10 @@ func (b *boltBackend) saveArticles(articles []*Article, preserveState bool) ([]*
 	err := b.db.Update(func(tx *bolt.Tx) error {
 		var err error
 		result, err = saveArticlesTx(tx, articles, preserveState)
-		return err
+		if err != nil || len(articles) == 0 {
+			return err
+		}
+		return advanceSearch(tx)
 	})
 	if err != nil {
 		return nil, err
@@ -525,6 +547,9 @@ func (b *boltBackend) MarkArticleStarred(id string, starred bool) error {
 
 func (b *boltBackend) DeleteFeed(id string) error {
 	return b.db.Update(func(tx *bolt.Tx) error {
+		if err := advanceSearch(tx); err != nil {
+			return err
+		}
 		feedBucket := tx.Bucket(feedsBucket)
 		if err := feedBucket.Delete([]byte(id)); err != nil {
 			return err
