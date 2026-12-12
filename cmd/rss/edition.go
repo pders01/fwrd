@@ -42,7 +42,7 @@ func newStoriesCommand() *cobra.Command {
 	var asJSON, explain bool
 	var window time.Duration
 	var nearMisses, days int
-	var asOf string
+	var asOf, language string
 	cmd := &cobra.Command{
 		Use:   "stories",
 		Short: "Inspect experimental cross-source story groups without changing the edition",
@@ -57,6 +57,14 @@ func newStoriesCommand() *cobra.Command {
 			if days < 1 || days > 14 {
 				return fmt.Errorf("--days must be between 1 and 14")
 			}
+			options := stories.Options{Window: window, NearMissLimit: nearMisses}
+			if cmd.Flags().Changed("vocabulary") {
+				vocab, err := stories.LoadVocabulary(language)
+				if err != nil {
+					return err
+				}
+				options.Vocabulary = vocab
+			}
 			if cmd.Flags().Changed("as-of") || cmd.Flags().Changed("days") {
 				cutoff := time.Now()
 				if cmd.Flags().Changed("as-of") {
@@ -66,16 +74,19 @@ func newStoriesCommand() *cobra.Command {
 					}
 					cutoff = parsed
 				}
-				return runReplay(cmd, stories.Options{Now: cutoff.UTC(), Window: window, NearMissLimit: nearMisses}, days, asJSON, explain)
+				options.Now = cutoff.UTC()
+				return runReplay(cmd, options, days, asJSON, explain)
 			}
 			return withEdition(func(e *editorial.Edition, feeds []*storage.Feed, opts editorial.Options) error {
-				model := e.ClusterStories(feeds, stories.Options{Now: opts.Now, Window: window, NearMissLimit: nearMisses})
+				options.Now = opts.Now
+				model := e.ClusterStories(feeds, options)
 				return stories.WriteReport(cmd.OutOrStdout(), model, asJSON, explain)
 			})
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "emit machine-readable JSON")
 	cmd.Flags().BoolVar(&explain, "explain", false, "show why articles matched the representative headline")
+	cmd.Flags().StringVar(&language, "vocabulary", "", "try an embedded event vocabulary (en only; off by default)")
 	cmd.Flags().StringVar(&asOf, "as-of", "", "reconstruct by publication time at this RFC3339 cutoff")
 	cmd.Flags().IntVar(&days, "days", 1, "reconstruct 1–14 daily editions ending at --as-of (default now)")
 	cmd.Flags().IntVar(&nearMisses, "near-misses", 0, "show up to N similar but ungrouped pairs (0–50)")

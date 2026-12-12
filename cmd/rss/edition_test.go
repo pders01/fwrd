@@ -41,17 +41,22 @@ func TestEditionStoriesCommand(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, out, `"grouped_articles": 2`)
 	require.Contains(t, out, `"shared_terms"`)
+	require.NotContains(t, out, `"vocabulary"`)
+	out, err = run("--vocabulary", "en", "--json")
+	require.NoError(t, err)
+	require.Contains(t, out, `"vocabulary": "en"`)
 	out, err = run("--window", "45m")
 	require.NoError(t, err)
 	require.Contains(t, out, "2 standalone")
 	_, err = run("--window=0")
 	require.ErrorContains(t, err, "--window must be positive")
-	for _, flag := range []string{"--days=0", "--days=15", "--near-misses=-1", "--near-misses=51", "--as-of=tomorrow", "--as-of=9999-12-01T00:00:00Z"} {
+	for _, flag := range []string{"--vocabulary=xx", "--days=0", "--days=15", "--near-misses=-1", "--near-misses=51", "--as-of=tomorrow", "--as-of=9999-12-01T00:00:00Z"} {
 		_, err = run(flag)
 		require.Error(t, err, flag)
 	}
-	out, err = run("--days=2", "--as-of", now.Add(-time.Hour).Format(time.RFC3339Nano), "--near-misses=1", "--json")
+	out, err = run("--days=2", "--vocabulary=en", "--as-of", now.Add(-time.Hour).Format(time.RFC3339Nano), "--near-misses=1", "--json")
 	require.NoError(t, err)
+	require.Equal(t, 2, bytes.Count([]byte(out), []byte(`"vocabulary": "en"`)))
 	var reports []struct {
 		AsOf       time.Time `json:"as_of"`
 		Candidates int

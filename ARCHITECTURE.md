@@ -169,6 +169,17 @@ and regression sets exercise known failure modes; the paraphrase set includes
 harder cases that deliberately remain unresolved. These are regression
 measurements, not accuracy estimates for a reader's feeds.
 
+The same evaluation runs with and without the experimental English phrase
+index. `events.tsv` specifically exercises the vocabulary and assertion
+rules. The opt-in matcher compiles `internal/stories/vocabulary.en.toml`
+once per invocation and uses longest phrases before stop-word removal.
+It skips ambiguous multi-event titles. A match through this route requires
+different reported expressions for one concept, three shared non-calendar
+context terms including a capitalization hint, and at least 60% context
+overlap (Dice). It does not inflate the lexical score. Recognized conflicting
+actions or assertion types can veto even a high lexical score. Unknown
+phrases leave the ordinary matcher in place.
+
 ### internal/audit
 Optional JSON-lines HTTP records cover inbound requests and shared-client
 outbound traffic. URL userinfo, fragments, and query data are redacted; paths

@@ -247,6 +247,24 @@ Overlapping editions can repeat a group; an ID fingerprints the exact set
 of articles, not an ongoing event. Replay JSON is an array, newest first,
 even for one cutoff. The ordinary preview still emits a single object.
 
+### Trying the English vocabulary
+
+```bash
+fwrd edition stories --vocabulary en --explain
+fwrd edition stories --days 7 --vocabulary en --near-misses 5 --json --explain
+```
+
+This optional experiment recognizes a small set of English event phrases
+in titles. It can connect “resigns” with “steps down” when the articles also
+share a name hint and other details within 24 hours. Different recognized
+events or incompatible assertions (for example a question versus a report)
+can also prevent a match. The rules are heuristic: they do not detect the
+language of a feed, translate text or establish facts.
+
+Compare with the same `--as-of` cutoff without `--vocabulary`. The recognized
+title count includes unmatched articles and is not a measure of accuracy.
+No vocabulary is enabled by default.
+
 For new subscriptions, fwrd preserves both the URL entered by the user and any
 resolved plugin/fetch URL so source provenance remains inspectable. It records
 the subscription time and marks older or undated imported history read. New
