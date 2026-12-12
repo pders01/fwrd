@@ -1,7 +1,6 @@
 package stories
 
 import (
-	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -58,10 +57,12 @@ func TestEventPairs(t *testing.T) {
 		{"version", "Go 1.26.12 released with security fixes", "Go 1.26.11 released with security fixes", false},
 		{"models", "OpenAI launches GPT-6 model for developers", "OpenAI launches GPT-5 model for developers", false},
 		{"date", "Port strike planned for 2026-03-01", "Port strike planned for 2026-03-02", false},
+		{"different month", "Rail strike scheduled for April 17", "Rail strike scheduled for July 17", false},
 		{"opposite", "Senate approves historic railway funding bill", "Senate rejects historic railway funding bill", false},
 		{"topic", "SQLite query planner changes explained", "SQLite extension guide for developers", false},
 		{"same subject", "OpenAI introduces new model for developers", "OpenAI cuts prices for developers", false},
 		{"unrelated launches", "Apple launches new privacy controls for developers", "Google launches new privacy controls for developers", false},
+		{"different locations", "Major earthquake strikes northern Greece", "Major earthquake strikes northern Italy", false},
 		{"boilerplate", "The week in review", "The week in review", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -118,15 +119,31 @@ func TestPermalinksAndHTML(t *testing.T) {
 	require.Len(t, pair().Stories, 2)
 }
 
-func BenchmarkEdition400(b *testing.B) {
-	items := make([]Item, 400)
-	for i := range items {
-		id := fmt.Sprint(i)
-		items[i] = item(id, fmt.Sprintf("source%d", i%40), fmt.Sprintf("Orbital mission %d completes lunar landing", i/3), time.Duration(i)*time.Minute)
-		items[i].Article.Description = "<p>The spacecraft landed near the south pole and began transmitting detailed images.</p>"
-	}
-	b.ReportAllocs()
-	for b.Loop() {
-		Build(items, Options{Now: now})
+func TestLongHeadlineSignatures(t *testing.T) {
+	for _, tc := range []struct {
+		name, title, other, description, otherDescription string
+		want                                              bool
+	}{
+		{"named person", "Avery Silva, novelist and winner of the Linden prize, dies at 89", "Remembering Avery Silva, who died this morning", "", "", true},
+		{"different person", "Police arrest Morgan Kerr after hearing", "Police arrest Jamie Kerr in separate investigation", "", "", false},
+		{"tribute", "Avery Silva, novelist and winner of the Linden prize, dies at 89", "Avery Silva, RIP", "", "", true},
+		{"different victims", "Local swimmer dies in Los Angeles", "Actor dies in Los Angeles after long illness", "", "", false},
+		{"location", "Australia: forest explosion forces evacuation", "Several injured after huge explosion in Australian forest", "Authorities closed roads near the valley", "Officials report injuries in the valley", true},
+		{"location only", "Australia: forest explosion forces evacuation", "Several injured after huge explosion in Australian forest", "", "", false},
+		{"calendar", "Daily roundup: December 11, 2026", "Weekly edition: December 11, 2026", "", "", false},
+		{"different games", "World Tennis Championship: Lee beats Lane", "Jensen upsets Patel in World Tennis Championship match", "", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, b := item("a", "left", tc.title, 0), item("b", "right", tc.other, 2*time.Hour)
+			a.Article.Description = tc.description
+			b.Article.Description = tc.otherDescription
+			m := Build([]Item{a, b}, Options{Now: now})
+			require.Equal(t, tc.want, len(m.Stories) == 1)
+			if tc.want {
+				require.NotEmpty(t, m.Stories[0].Evidence["b"].Signature)
+				b.Article.Published = now.Add(-25 * time.Hour)
+				require.Len(t, Build([]Item{a, b}, Options{Now: now}).Stories, 2)
+			}
+		})
 	}
 }

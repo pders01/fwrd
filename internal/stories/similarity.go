@@ -2,6 +2,8 @@ package stories
 
 import (
 	"math"
+	"slices"
+	"strings"
 	"time"
 )
 
@@ -14,7 +16,9 @@ type Evidence struct {
 	Name        int      `json:"name_similarity"`
 	Description int      `json:"description_similarity"`
 	Time        int      `json:"time_similarity"`
+	Signature   string   `json:"event_signature,omitempty"`
 	SameURL     bool     `json:"same_permalink"`
+	Anchors     []string `json:"shared_name_hints,omitempty"`
 	Terms       []string `json:"shared_terms,omitempty"`
 	Phrases     []string `json:"shared_phrases,omitempty"`
 }
@@ -86,21 +90,27 @@ func similarity(a, b *document, window time.Duration, weights map[string]int, ex
 		e.Score = 100
 		return e
 	}
-	if common < 2 {
+	if common < 2 || conflictingNames(a, b, common) {
 		return e
 	}
 	e.Title = dice(weight, a.titleWeight+b.titleWeight)
-	if e.Title < 35 {
+	if e.Title < 35 && (gap > 24*time.Hour || len(a.events) == 0 || len(b.events) == 0) {
 		return Evidence{}
 	}
 	pairs, _ := overlap(a.phrases, b.phrases, nil, phrases)
 	desc, _ := overlap(a.description, b.description, nil, nil)
 	names, _ := overlap(a.names, b.names, nil, nil)
-	if common < 3 && (pairs == 0 || desc < 3) {
+	if explain {
+		overlap(a.anchors, b.anchors, nil, &e.Anchors)
+	}
+	if gap <= 24*time.Hour {
+		e.Signature = eventSignature(a, b, pairs)
+	}
+	if e.Signature == "" && common < 3 && (pairs == 0 || desc < 3) {
 		return Evidence{}
 	}
 	// A shared name or phrase by itself is not enough to establish an event.
-	if common < 4 && pairs == 0 && desc < 3 {
+	if e.Signature == "" && common < 4 && pairs == 0 && desc < 3 {
 		return Evidence{}
 	}
 	e.Phrase = min(100, pairs*50)
@@ -117,5 +127,70 @@ func similarity(a, b *document, window time.Duration, weights map[string]int, ex
 		total += 10
 	}
 	e.Score = (45*e.Title + 15*e.Phrase + 10*e.Name + 20*e.Description + 10*e.Time + total/2) / total
+	if e.Score >= MinScore {
+		// Matching dates alone are not coverage, even for near-identical digests.
+		var shared []string
+		overlap(a.title, b.title, nil, &shared)
+		if !slices.ContainsFunc(shared, func(term string) bool { return !calendarTerm(term) }) {
+			return Evidence{}
+		}
+	}
 	return e
+}
+
+// A recurring template can score nearly perfectly even though the only
+// changed word identifies a different city, person or organization.
+func conflictingNames(a, b *document, common int) bool {
+	if len(a.title) != common+1 || len(b.title) != common+1 {
+		return false
+	}
+	unmatched := func(left, right *document) bool {
+		return slices.ContainsFunc(left.title, func(term string) bool {
+			key := nameKey(term)
+			return !slices.Contains(right.title, term) && slices.Contains(left.anchors, key) && !slices.Contains(right.anchors, key)
+		})
+	}
+	return unmatched(a, b) && unmatched(b, a)
+}
+
+// Long headlines dilute similarity. Within one day, a specific event cue,
+// name and separate corroboration can qualify even below the normal threshold.
+// Keep the original score visible rather than inflating it to the cutoff.
+// A name phrase alone is too weak for most events. For obituaries, require
+// at least one headline to tie the name directly to the death.
+func eventSignature(a, b *document, pairs int) string {
+	events, _ := overlap(a.events, b.events, nil, nil)
+	if events == 0 {
+		return ""
+	}
+	var names, terms []string
+	overlap(a.anchors, b.anchors, nil, &names)
+	if len(names) == 0 {
+		return ""
+	}
+	for _, phrase := range a.phrases {
+		left, right, _ := strings.Cut(phrase, " ")
+		if left != right && slices.Contains(names, left) && slices.Contains(names, right) &&
+			slices.Contains(b.phrases, phrase) &&
+			(slices.Contains(a.phrases, phrase+" died") || slices.Contains(b.phrases, phrase+" died")) {
+			return "shared event and name phrase"
+		}
+	}
+	overlap(a.title, b.title, nil, &terms)
+	if !slices.ContainsFunc(terms, func(w string) bool {
+		return !calendarTerm(w) && !slices.Contains(a.events, w) && !slices.Contains(names, nameKey(w))
+	}) {
+		return ""
+	}
+	if pairs >= 2 && len(terms) >= 5 {
+		return "shared event, name and phrases"
+	}
+	var context []string
+	overlap(a.description, b.description, nil, &context)
+	if slices.ContainsFunc(context, func(w string) bool {
+		return len(w) >= 5 && !calendarTerm(w) && !slices.Contains(terms, w) && !slices.Contains(names, nameKey(w))
+	}) {
+		return "shared event, name and supporting description"
+	}
+	return ""
 }

@@ -140,8 +140,9 @@ func cluster(docs []document, window time.Duration, weights map[string]int) (gro
 		owners[i] = i
 		groups[i] = []int{i}
 		for j := 0; j < i; j++ {
-			score := similarity(&docs[i], &docs[j], window, weights, false).Score
-			if score < MinScore {
+			match := similarity(&docs[i], &docs[j], window, weights, false)
+			score := match.Score
+			if score < MinScore && match.Signature == "" {
 				continue
 			}
 			scores[i][j], scores[j][i] = uint8(score), uint8(score)

@@ -1,6 +1,7 @@
 package stories
 
 import (
+	"html"
 	"net/url"
 	"regexp"
 	"slices"
@@ -22,6 +23,7 @@ var stopWords = func() map[string]bool {
  of on or our she that the their they this to was we were what when where which who why will with would you your
  after also amid about before could more new now out over says say than these through today under up via while
  article blog click comments feed here link news page post read share subscribe update updates video watch
+ daily weekly roundup edition monday tuesday wednesday thursday friday saturday sunday
  `) {
 		m[word] = true
 	}
@@ -32,6 +34,8 @@ type features struct {
 	title, description, phrases, names, identifiers []string
 	permalink                                       string
 	negative                                        bool
+	anchors                                         []string // capitalized words, including sentence-initial names
+	events                                          []string
 	subject                                         string
 }
 
@@ -55,6 +59,8 @@ func extract(item Item) features {
 	}
 	f.title = unique(words)
 	f.names = unique(f.names)
+	f.anchors = unique(f.anchors)
+	f.events = unique(f.events)
 	f.identifiers = unique(f.identifiers)
 	f.phrases = unique(f.phrases)
 	f.description = unique(terms(a.Description, 64, nil))
@@ -68,41 +74,31 @@ func unique(words []string) []string {
 
 func terms(text string, limit int, title *features) []string {
 	// Bound feature extraction independently of body size and ignore URL and tag noise.
-	text = topics.PlainText(text[:min(len(text), 4096)])
+	text = topics.PlainText(html.UnescapeString(text[:min(len(text), 4096)]))
 	var result []string
 	for _, original := range wordPattern.FindAllString(text, limit*2) {
 		word := strings.ToLower(original)
 		if len(word) > 96 || stopWords[word] || utf8.RuneCountInString(word) == 1 && !strings.ContainsFunc(word, unicode.IsDigit) {
 			continue
 		}
-		// Conservative English inflections: releases/released, cuts/cut, rules/rule.
-		switch word {
-		case "denies", "denied":
-			word = "deny"
-		case "released", "releases":
-			word = "release"
-		case "announces", "announced":
-			word = "announce"
-		case "approves", "approved":
-			word = "approve"
-		case "adopts", "adopted":
-			word = "adopt"
-		case "launches", "launched":
-			word = "launch"
-		default:
-			if len(word) >= 4 && strings.HasSuffix(word, "s") && !strings.HasSuffix(word, "ss") && !strings.HasSuffix(word, "us") && !strings.HasSuffix(word, "is") {
-				word = strings.TrimSuffix(word, "s")
-			}
-		}
+		word = normalizeWord(word)
 		if title != nil {
-			if strings.ContainsFunc(word, unicode.IsDigit) {
+			if strings.ContainsFunc(word, unicode.IsDigit) || calendarTerm(word) {
 				title.identifiers = append(title.identifiers, word)
 			}
 			// Capitalization is a hint, not proof of an entity. Ignore ordinary
 			// sentence-initial capitalization while retaining acronyms and CamelCase.
 			first, size := utf8.DecodeRuneInString(original)
-			if strings.ContainsFunc(original[size:], unicode.IsUpper) || len(result) > 0 && unicode.IsUpper(first) {
-				title.names = append(title.names, word)
+			switch word {
+			case "died", "earthquake", "explosion", "resign", "bankruptcy", "recall", "arrest", "evacuation", "blackout":
+				title.events = append(title.events, word)
+			default:
+				if unicode.IsUpper(first) && !calendarTerm(word) {
+					title.anchors = append(title.anchors, nameKey(word))
+				}
+				if strings.ContainsFunc(original[size:], unicode.IsUpper) || len(result) > 0 && unicode.IsUpper(first) {
+					title.names = append(title.names, word)
+				}
 			}
 			switch word {
 			case "no", "not", "never", "reject", "rejected", "deny", "cancel", "cancelled", "canceled":
@@ -115,6 +111,55 @@ func terms(text string, limit int, title *features) []string {
 		}
 	}
 	return result
+}
+
+// Keep event vocabulary separate from broad topic stemming. Prefer
+// conservative inflections to aggressive prefix or substring matching.
+func normalizeWord(word string) string {
+	switch word {
+	case "dies", "death", "died", "rip":
+		return "died"
+	case "blast", "blasts", "explosions":
+		return "explosion"
+	case "resigned":
+		return "resign"
+	case "arrested":
+		return "arrest"
+	case "denies", "denied":
+		return "deny"
+	case "released", "releases":
+		return "release"
+	case "announces", "announced":
+		return "announce"
+	case "approves", "approved":
+		return "approve"
+	case "adopts", "adopted":
+		return "adopt"
+	case "launches", "launched":
+		return "launch"
+	}
+
+	if len(word) >= 4 && strings.HasSuffix(word, "s") && !strings.HasSuffix(word, "ss") && !strings.HasSuffix(word, "us") && !strings.HasSuffix(word, "is") {
+		return strings.TrimSuffix(word, "s")
+	}
+	return word
+}
+
+// Compare possible place/adjective pairs (Australia, Australian) only
+// as capitalized name hints. Never change words in the lexical score.
+func nameKey(word string) string {
+	if len(word) > 5 && strings.HasSuffix(word, "ian") {
+		return strings.TrimSuffix(word, "n")
+	}
+	return word
+}
+
+func calendarTerm(word string) bool {
+	switch word {
+	case "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december":
+		return true
+	}
+	return !strings.ContainsFunc(word, unicode.IsLetter)
 }
 
 // Normalize only known tracking variations. Retain meaningful query IDs,
