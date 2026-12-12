@@ -1403,44 +1403,9 @@ func importFeeds(cmd *cobra.Command, args []string) {
 			return nil
 		}
 
-		existing, _ := sess.Store.GetAllFeeds()
-		have := make(map[string]bool, 2*len(existing))
-		for _, value := range existing {
-			have[value.URL] = true
-			have[value.SubscriptionURL()] = true
-		}
-
-		urls := make([]string, len(feeds))
-		for i, value := range feeds {
-			urls[i] = value.URL
-			if !have[value.URL] {
-				fmt.Printf("Adding %s\n", terminaltext.Safe(value.URL))
-			}
-		}
-
-		summary, err := sess.Feeds.ImportFeeds(commandContext(cmd), urls)
+		summary, err := control.ImportOPML(commandContext(cmd), sess.Feeds, feeds)
 		if err != nil {
 			return fmt.Errorf("failed to import: %w", err)
-		}
-		// Restore fwrd's stable desk metadata after subscriptions have been
-		// fetched. This also updates already-present feeds from a round-trip.
-		stored, err := sess.Store.GetAllFeeds()
-		if err != nil {
-			return fmt.Errorf("failed to restore OPML desk metadata: %w", err)
-		}
-		byURL := make(map[string]*storage.Feed, 2*len(stored))
-		for _, value := range stored {
-			byURL[value.URL] = value
-			byURL[value.SubscriptionURL()] = value
-		}
-		for _, imported := range feeds {
-			value := byURL[imported.URL]
-			if imported.DeskID == "" || value == nil || value.DeskID == imported.DeskID {
-				continue
-			}
-			if _, err := sess.Store.SetFeedDesk(value.ID, imported.DeskID); err != nil {
-				return fmt.Errorf("failed to restore desk for %s: %w", imported.URL, err)
-			}
 		}
 		for _, failure := range summary.Failures {
 			fmt.Fprintf(os.Stderr, "  %s failed: %s\n", terminaltext.Safe(failure.URL), terminaltext.Safe(failure.Error))

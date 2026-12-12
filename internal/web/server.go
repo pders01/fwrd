@@ -28,6 +28,7 @@ import (
 	"github.com/pders01/fwrd/internal/control"
 	"github.com/pders01/fwrd/internal/editorial"
 	"github.com/pders01/fwrd/internal/feed"
+	"github.com/pders01/fwrd/internal/opml"
 	"github.com/pders01/fwrd/internal/search"
 	"github.com/pders01/fwrd/internal/storage"
 	"github.com/pders01/fwrd/internal/topics"
@@ -515,36 +516,13 @@ func (s *Server) deleteFeed(ctx context.Context, id string) error {
 	return nil
 }
 
-func (s *Server) importFeeds(ctx context.Context, urls []string) (added, skipped, failed int, err error) {
+func (s *Server) importFeeds(ctx context.Context, entries []opml.Feed) (control.ImportSummary, error) {
 	if s.coordinator != nil {
-		summary, importErr := s.coordinator.ImportFeeds(ctx, urls)
-		if importErr != nil {
-			return 0, 0, 0, importErr
-		}
-		return summary.Added, summary.Skipped, summary.Failed, nil
+		return control.ImportOPML(ctx, s.coordinator, entries)
 	}
-
 	s.fallbackMu.Lock()
 	defer s.fallbackMu.Unlock()
-	existing, _ := s.store.GetAllFeeds()
-	have := make(map[string]bool, 2*len(existing))
-	for _, f := range existing {
-		have[f.URL] = true
-		have[f.SubscriptionURL()] = true
-	}
-	for _, u := range urls {
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return added, skipped, failed, ctxErr
-		}
-		if have[u] {
-			skipped++
-			continue
-		}
-		if _, addErr := s.manager.AddFeedContext(ctx, u); addErr != nil {
-			failed++
-			continue
-		}
-		added++
-	}
-	return added, skipped, failed, nil
+	ops := control.NewMutationCoordinator(&control.LocalOps{Store: s.store, Manager: s.manager})
+	defer ops.CancelOperations()
+	return control.ImportOPML(ctx, ops, entries)
 }

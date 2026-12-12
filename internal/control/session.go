@@ -16,7 +16,7 @@ import (
 // commands can use them without branching on local versus remote access.
 type Session struct {
 	Store *storage.Store
-	Feeds FeedOperations
+	Feeds Subscriptions
 
 	client  *ipc.Client // non-nil when using IPC
 	closers []io.Closer // local listeners/indexes, closed before Store

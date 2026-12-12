@@ -191,21 +191,27 @@ func (m *Manager) AddFeed(url string) (*storage.Feed, error) {
 
 // AddFeedContext is AddFeed with caller-controlled cancellation.
 func (m *Manager) AddFeedContext(ctx context.Context, url string) (*storage.Feed, error) {
+	f, _, err := m.Subscribe(ctx, url)
+	return f, err
+}
+
+// Subscribe reports creation separately from a successful idempotent lookup.
+func (m *Manager) Subscribe(ctx context.Context, url string) (*storage.Feed, bool, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	normalizedURL, err := m.urlValidator.ValidateAndNormalize(url)
 	if err != nil {
-		return nil, fmt.Errorf("invalid feed URL: %w", err)
+		return nil, false, fmt.Errorf("invalid feed URL: %w", err)
 	}
 
 	existing, err := m.store.GetAllFeeds()
 	if err != nil {
-		return nil, fmt.Errorf("get existing subscriptions: %w", err)
+		return nil, false, fmt.Errorf("get existing subscriptions: %w", err)
 	}
 	for _, current := range existing {
 		if current.MatchesURL(normalizedURL) {
-			return current, nil
+			return current, false, nil
 		}
 	}
 	pluginCtx, cancel := context.WithTimeout(ctx, m.config.Feed.HTTPTimeout)
@@ -214,7 +220,7 @@ func (m *Manager) AddFeedContext(ctx context.Context, url string) (*storage.Feed
 	feedInfo, err := m.pluginRegistry.EnhanceFeed(pluginCtx, normalizedURL)
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
-			return nil, ctxErr
+			return nil, false, ctxErr
 		}
 		feedInfo = &plugins.FeedInfo{
 			OriginalURL: normalizedURL,
@@ -229,11 +235,11 @@ func (m *Manager) AddFeedContext(ctx context.Context, url string) (*storage.Feed
 	}
 	actualFeedURL, err = m.urlValidator.ValidateAndNormalize(actualFeedURL)
 	if err != nil {
-		return nil, fmt.Errorf("invalid resolved feed URL: %w", err)
+		return nil, false, fmt.Errorf("invalid resolved feed URL: %w", err)
 	}
 	for _, current := range existing {
 		if current.MatchesURL(actualFeedURL) || current.ID == generateFeedID(actualFeedURL) {
-			return current, nil
+			return current, false, nil
 		}
 	}
 
@@ -251,19 +257,19 @@ func (m *Manager) AddFeedContext(ctx context.Context, url string) (*storage.Feed
 
 	resp, updated, err := m.fetcher.FetchContext(ctx, feed)
 	if err != nil {
-		return nil, fmt.Errorf("fetching feed: %w", err)
+		return nil, false, fmt.Errorf("fetching feed: %w", err)
 	}
 	if !updated || resp == nil {
-		return nil, fmt.Errorf("feed not modified")
+		return nil, false, fmt.Errorf("feed not modified")
 	}
 	defer resp.Body.Close()
 
 	parsed, err := m.parser.ParseFeed(io.LimitReader(contextReader{ctx: ctx, reader: resp.Body}, maxFeedBodySize), feed.ID)
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
-			return nil, ctxErr
+			return nil, false, ctxErr
 		}
-		return nil, fmt.Errorf("parsing feed: %w", err)
+		return nil, false, fmt.Errorf("parsing feed: %w", err)
 	}
 	articles := parsed.Articles
 	applyParsedIdentity(feed, parsed)
@@ -271,23 +277,24 @@ func (m *Manager) AddFeedContext(ctx context.Context, url string) (*storage.Feed
 
 	m.fetcher.UpdateFeedMetadata(feed, resp)
 	if ctxErr := ctx.Err(); ctxErr != nil {
-		return nil, ctxErr
+		return nil, false, ctxErr
 	}
 
 	articles, err = m.store.CommitFeed(feed, articles, true)
 	if errors.Is(err, storage.ErrFeedExists) {
-		return m.store.GetFeed(feed.ID)
+		current, err := m.store.GetFeed(feed.ID)
+		return current, false, err
 	}
 	if err != nil {
-		return nil, fmt.Errorf("saving subscription: %w", err)
+		return nil, false, fmt.Errorf("saving subscription: %w", err)
 	}
 	feed, err = m.store.GetFeed(feed.ID)
 	if err != nil {
-		return nil, fmt.Errorf("read committed subscription: %w", err)
+		return nil, false, fmt.Errorf("read committed subscription: %w", err)
 	}
 
 	m.notifyDataUpdated(feed, articles)
-	return feed, nil
+	return feed, true, nil
 }
 
 // RefreshFeed re-fetches a single feed and notifies listeners on success.

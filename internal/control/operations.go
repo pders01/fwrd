@@ -5,6 +5,8 @@ package control
 
 import (
 	"context"
+	"fmt"
+	"github.com/pders01/fwrd/internal/opml"
 	"time"
 
 	"github.com/pders01/fwrd/internal/feed"
@@ -22,8 +24,16 @@ type FeedOperations interface {
 	ImportFeeds(ctx context.Context, urls []string) (ImportSummary, error)
 }
 
+// Subscriptions is the application contract supplied by both session types.
+type Subscriptions interface {
+	FeedOperations
+	SetFeedDesk(context.Context, string, string) (*storage.Feed, error)
+	RenameFeed(context.Context, string, string) (*storage.Feed, error)
+}
+
 // ImportSummary reports the outcome of ImportFeeds.
 type ImportSummary struct {
+	FeedIDs  []string `json:"feed_ids,omitempty"` // aligned with request URLs; empty on failure
 	Added    int
 	Skipped  int
 	Failed   int
@@ -159,31 +169,64 @@ func (l *LocalOps) ImportFeeds(ctx context.Context, urls []string) (ImportSummar
 	if err != nil {
 		return ImportSummary{}, err
 	}
-	have := make(map[string]bool, 2*len(existing))
+	have := make(map[string]string, 2*len(existing))
 	for _, f := range existing {
-		have[f.URL] = true
-		have[f.SubscriptionURL()] = true
+		have[f.URL] = f.ID
+		have[f.SubscriptionURL()] = f.ID
 	}
-
-	var summary ImportSummary
-	for _, u := range urls {
+	summary := ImportSummary{FeedIDs: make([]string, len(urls))}
+	for i, u := range urls {
 		if err := ctx.Err(); err != nil {
 			return summary, err
 		}
-		if have[u] {
+		if id := have[u]; id != "" {
+			summary.FeedIDs[i] = id
 			summary.Skipped++
 			continue
 		}
-		if _, addErr := l.Manager.AddFeedContext(ctx, u); addErr != nil {
+		f, created, err := l.Manager.Subscribe(ctx, u)
+		if err != nil {
 			if ctx.Err() != nil {
 				return summary, ctx.Err()
 			}
 			summary.Failed++
-			summary.Failures = append(summary.Failures, ImportFailure{URL: u, Error: addErr.Error()})
+			summary.Failures = append(summary.Failures, ImportFailure{URL: u, Error: err.Error()})
 			continue
 		}
-		have[u] = true
-		summary.Added++
+		have[u], have[f.URL], have[f.SubscriptionURL()] = f.ID, f.ID, f.ID
+		summary.FeedIDs[i] = f.ID
+		if created {
+			summary.Added++
+		} else {
+			summary.Skipped++
+		}
+	}
+	return summary, nil
+}
+
+// ImportOPML applies desk assignments to the identities returned by the
+// database owner, including normalized and plugin-resolved duplicates.
+func ImportOPML(ctx context.Context, ops Subscriptions, entries []opml.Feed) (ImportSummary, error) {
+	urls := make([]string, len(entries))
+	for i, f := range entries {
+		urls[i] = f.URL
+	}
+	summary, err := ops.ImportFeeds(ctx, urls)
+	if err != nil {
+		return summary, err
+	}
+	for i, item := range entries {
+		if item.DeskID == "" {
+			continue
+		}
+		if len(summary.FeedIDs) != len(entries) {
+			return summary, fmt.Errorf("cannot restore desks: missing subscription identities; upgrade serve")
+		}
+		if id := summary.FeedIDs[i]; id != "" {
+			if _, err := ops.SetFeedDesk(ctx, id, item.DeskID); err != nil {
+				return summary, fmt.Errorf("restore desk: %w", err)
+			}
+		}
 	}
 	return summary, nil
 }

@@ -105,3 +105,17 @@ func boundedOperationTimeout(timeout time.Duration) time.Duration {
 	}
 	return timeout
 }
+
+func (r *remoteOps) SetFeedDesk(ctx context.Context, id, desk string) (*storage.Feed, error) {
+	return r.updateFeed(ctx, "SetFeedDesk", map[string]string{"id": id, "desk_id": desk})
+}
+func (r *remoteOps) RenameFeed(ctx context.Context, id, title string) (*storage.Feed, error) {
+	return r.updateFeed(ctx, "RenameFeed", map[string]string{"id": id, "title": title})
+}
+func (r *remoteOps) updateFeed(ctx context.Context, method string, params map[string]string) (*storage.Feed, error) {
+	var f storage.Feed
+	if err := r.client.CallWithContext(ctx, method, params, &f, 5*time.Minute); err != nil {
+		return nil, fmt.Errorf("%s: %w", method, err)
+	}
+	return &f, nil
+}

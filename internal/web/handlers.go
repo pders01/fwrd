@@ -367,57 +367,23 @@ func (s *Server) handleOPMLImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	urls := make([]string, len(feeds))
-	for i, f := range feeds {
-		urls[i] = f.URL
-	}
-	added, skipped, failed, importErr := s.importFeeds(r.Context(), urls)
+	summary, importErr := s.importFeeds(r.Context(), feeds)
 	if importErr != nil {
 		setFlash(w, flashError, "Import failed: "+importErr.Error())
 		redirect(w, r, "/feeds")
 		return
 	}
-	metadataErr := s.applyImportedDeskMetadata(r, feeds)
+	added, skipped, failed := summary.Added, summary.Skipped, summary.Failed
 	msg := fmt.Sprintf("Imported %d feed(s)", added)
 	if skipped > 0 {
 		msg += fmt.Sprintf(", %d already present", skipped)
 	}
-	switch {
-	case failed > 0:
+	if failed > 0 {
 		setFlash(w, flashError, msg+fmt.Sprintf(", %d failed to fetch.", failed))
-	case metadataErr != nil:
-		setFlash(w, flashError, msg+"; couldn't restore desk assignments: "+metadataErr.Error())
-	default:
+	} else {
 		setFlash(w, flashNotice, msg+".")
 	}
 	redirect(w, r, "/feeds")
-}
-
-func (s *Server) applyImportedDeskMetadata(r *http.Request, imported []opml.Feed) error {
-	stored, err := s.store.GetAllFeeds()
-	if err != nil {
-		return err
-	}
-	byURL := make(map[string]*storage.Feed, 2*len(stored))
-	for _, feed := range stored {
-		byURL[feed.URL] = feed
-		byURL[feed.SubscriptionURL()] = feed
-	}
-	for _, item := range imported {
-		if item.DeskID == "" {
-			continue
-		}
-		feed := byURL[item.URL]
-		if feed == nil {
-			continue
-		}
-		// The snapshot is only an identity lookup. Apply the assignment to
-		// the current record atomically, even for repeated OPML entries.
-		if _, err := s.setFeedDesk(r.Context(), feed.ID, item.DeskID); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 func (s *Server) handleToggleStar(w http.ResponseWriter, r *http.Request) {

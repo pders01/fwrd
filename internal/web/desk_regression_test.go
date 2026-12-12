@@ -3,7 +3,6 @@ package web
 import (
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"testing"
 
@@ -75,8 +74,7 @@ func TestDeskMutationsUseAtomicOperationAndNotifyCurrentRecord(t *testing.T) {
 				// Multiple entries for the same URL must apply in order even
 				// when a later desk equals the original snapshot's value.
 				wantDesk, wantCalls = "world", 2
-				r := httptest.NewRequest(http.MethodPost, "/opml/import", http.NoBody)
-				if err := s.applyImportedDeskMetadata(r, []opml.Feed{{URL: "http://example.com/feed", DeskID: "technology"}, {URL: "http://example.com/feed", DeskID: "world"}}); err != nil {
+				if _, err := s.importFeeds(t.Context(), []opml.Feed{{URL: "http://example.com/feed", DeskID: "technology"}, {URL: "http://example.com/feed", DeskID: "world"}}); err != nil {
 					t.Fatal(err)
 				}
 			} else {
