@@ -234,6 +234,12 @@ func TestFeedPagination(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), "cursor=") {
 		t.Error("expected a pagination link when articles exceed one page")
 	}
+	page := "/feeds/" + feedID + "?cursor=" + url.QueryEscape(arts[1].ID)
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, page, http.NoBody))
+	if n := strings.Count(rec.Body.String(), `name="return" value="`+page+`"`); n != 2 {
+		t.Fatalf("expected both toggles to preserve %q; got %d", page, n)
+	}
 }
 
 // stubDeleteListener is a Searcher whose OnFeedDeleted writes an

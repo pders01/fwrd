@@ -52,6 +52,7 @@ type feedData struct {
 	Articles    []*storage.Article
 	Total       int
 	Unread      int
+	ReturnURL   string
 	NextCursor  string
 }
 
@@ -146,7 +147,12 @@ func (s *Server) handleFeed(w http.ResponseWriter, r *http.Request) {
 		stat = stats[id]
 	}
 	desk, _ := editorial.DeskByID(feed.DeskID)
+	returnURL := "/feeds/" + url.PathEscape(id)
+	if cursor != "" {
+		returnURL += "?cursor=" + url.QueryEscape(cursor)
+	}
 	data := feedData{
+		ReturnURL:   returnURL,
 		Feed:        feed,
 		Label:       feedLabel(feed),
 		Source:      feedSource(feed),
@@ -194,21 +200,16 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "search failed: "+err.Error(), http.StatusInternalServerError)
 			return
 		}
-		// The search index stores a thin article (no Published, read/star
-		// state, or feed); hydrate the full record from storage so each result
-		// carries a source byline and date — the only way to tell near-
-		// identical titles ("This Week in Rust 650/648/651") apart. names is
-		// the memoized feed-ID → label map shared with the front page.
-		_, names := s.frontView()
+		// Both search engines return hydrated articles and source records.
 		for _, res := range results {
 			if res.Article == nil {
 				continue
 			}
-			a := res.Article
-			if full, err := s.store.GetArticle(a.ID); err == nil && full != nil {
-				a = full
+			label := ""
+			if res.Feed != nil {
+				label = feedLabel(res.Feed)
 			}
-			data.Results = append(data.Results, headlineView{Article: a, Feed: names[a.FeedID]})
+			data.Results = append(data.Results, headlineView{Article: res.Article, Feed: label})
 		}
 	}
 	s.render(w, "search.html", data)

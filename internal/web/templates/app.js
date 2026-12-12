@@ -33,7 +33,7 @@
     // Flip the hidden value so the next click sends the opposite action,
     // and relabel the button to match the new state.
     input.value = willActivate ? "0" : "1";
-    button.textContent = labelFor(kind, !willActivate);
+    button.textContent = labelFor(kind, willActivate);
   }
 
   function onSubmit(event) {

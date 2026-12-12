@@ -45,6 +45,10 @@ jobs:
       # Quote the entire flag: PowerShell can split an unquoted dotted value.
       run: go test -v ${{ matrix.race }} '-coverprofile=coverage.out' ${{ matrix.packages }}
 
+    - name: Test progressive enhancement
+      if: runner.os == 'Linux'
+      run: node --test internal/web/toggles.test.cjs
+
     - name: Upload coverage to Codecov
       if: matrix.os == 'ubuntu-latest'
       uses: codecov/codecov-action@v5

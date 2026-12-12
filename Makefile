@@ -32,7 +32,11 @@ run: build
 	@$(BINARY_PATH)
 
 ## test: Run all tests (unit and integration)
-test: test-unit test-integration
+test: test-unit test-integration test-web
+
+.PHONY: test-web
+test-web:
+	@node --test internal/web/toggles.test.cjs
 
 ## test-unit: Run unit tests only
 test-unit:

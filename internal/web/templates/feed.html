@@ -52,13 +52,13 @@
 <form action="/star" method="post" class="inline js-toggle" data-kind="star">
 <input type="hidden" name="id" value="{{.ID}}">
 <input type="hidden" name="starred" value="{{if .Starred}}0{{else}}1{{end}}">
-<input type="hidden" name="return" value="/feeds/{{$.Feed.ID}}">
+<input type="hidden" name="return" value="{{$.ReturnURL}}">
 <button type="submit" class="link" aria-pressed="{{if .Starred}}true{{else}}false{{end}}">{{if .Starred}}unstar{{else}}star{{end}}</button>
 </form>
 <form action="/read" method="post" class="inline js-toggle" data-kind="read">
 <input type="hidden" name="id" value="{{.ID}}">
 <input type="hidden" name="read" value="{{if .Read}}0{{else}}1{{end}}">
-<input type="hidden" name="return" value="/feeds/{{$.Feed.ID}}">
+<input type="hidden" name="return" value="{{$.ReturnURL}}">
 <button type="submit" class="link">{{if .Read}}mark unread{{else}}mark read{{end}}</button>
 </form>
 </span>
