@@ -11,6 +11,7 @@ import (
 )
 
 type recordingFeedOps struct {
+	control.Subscriptions
 	addedURL     string
 	refreshForce bool
 	deletedID    string

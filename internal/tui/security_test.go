@@ -8,6 +8,7 @@ import (
 	"unicode"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/pders01/fwrd/internal/control"
 	"github.com/pders01/fwrd/internal/storage"
 	"github.com/stretchr/testify/require"
 )
@@ -116,6 +117,10 @@ func TestRenameUsesAtomicFieldsAndCapturedIdentity(t *testing.T) {
 	feed := &storage.Feed{ID: "feed", Title: "old", URL: "https://example.test/old", ETag: "old", DeskID: "old"}
 	require.NoError(t, app.store.SaveFeed(feed))
 	engine := &renameSearch{}
+	session := control.NewLocalSession(app.store, app.config)
+	defer session.Close()
+	session.Manager.RegisterDataListener(engine)
+	app.feedOps = session.Feeds
 	app.searchEngine = engine
 	app.feedToRename = feed
 	cmd := app.renameFeed("  new title  ")

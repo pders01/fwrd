@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -228,7 +227,7 @@ func (a *App) renameFeed(newTitle string) tea.Cmd {
 	if a.feedToRename != nil {
 		id = a.feedToRename.ID
 	}
-	store, engine, ops, ctx := a.store, a.searchEngine, a.feedOps, a.commandContext()
+	ops, ctx := a.feedOps, a.commandContext()
 	newTitle = strings.TrimSpace(newTitle)
 	seq := a.nextMutation()
 	return a.worker(func() tea.Msg {
@@ -238,25 +237,11 @@ func (a *App) renameFeed(newTitle string) tea.Cmd {
 		if newTitle == "" {
 			return feedRenamedMsg{seq: seq, id: id, err: fmt.Errorf("title cannot be empty"), notAttempted: true}
 		}
-		// Local construction uses the coordinator so rename + notification
-		// cannot interleave with a refresh batch. Remote stores route this
-		// same atomic operation to the server's coordinator through RPC.
-		if renamer, ok := ops.(interface {
-			RenameFeed(context.Context, string, string) (*storage.Feed, error)
-		}); ok {
-			_, err := renamer.RenameFeed(ctx, id, newTitle)
-			return feedRenamedMsg{seq: seq, id: id, err: err}
+		if ops == nil {
+			return feedRenamedMsg{seq: seq, id: id, err: fmt.Errorf("feed operations are unavailable"), notAttempted: true}
 		}
-		f, err := store.RenameFeed(id, newTitle)
-		if err != nil {
-			return feedRenamedMsg{seq: seq, id: id, err: err}
-		}
-		// Local engines need the committed record. Remote Store.RenameFeed
-		// notifies serve's index via RPC; its TUI fallback has no listener.
-		if ul, ok := engine.(search.UpdateListener); ok {
-			ul.OnDataUpdated(f, nil)
-		}
-		return feedRenamedMsg{seq: seq, id: id}
+		_, err := ops.RenameFeed(ctx, id, newTitle)
+		return feedRenamedMsg{seq: seq, id: id, err: err}
 	})
 }
 

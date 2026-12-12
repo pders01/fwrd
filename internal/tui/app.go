@@ -3,7 +3,6 @@ package tui
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"strings"
 	"sync"
@@ -16,7 +15,6 @@ import (
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/glamour"
-	"github.com/charmbracelet/lipgloss"
 	"github.com/pders01/fwrd/internal/config"
 	"github.com/pders01/fwrd/internal/control"
 	"github.com/pders01/fwrd/internal/debuglog"
@@ -24,26 +22,23 @@ import (
 	"github.com/pders01/fwrd/internal/media"
 	"github.com/pders01/fwrd/internal/search"
 	"github.com/pders01/fwrd/internal/storage"
-	"github.com/pders01/fwrd/internal/terminaltext"
 )
 
 type App struct {
-	config           *config.Config
-	store            *storage.Store
-	manager          *feed.Manager // local sessions only; remote work goes through feedOps
-	feedOps          control.FeedOperations
-	forceRefresh     bool
-	mutationSeq      uint64
-	refreshSeq       uint64 // identifies the latest bulk refresh, including failures
-	refreshErr       error  // latest refresh-owned error, not unrelated UI failures
-	feedsSeq         uint64 // identifies the latest feed-metadata read
-	feedsErr         error  // latest metadata-read error
-	addErr           error
-	renameErr        error
-	deleteErr        error
+	config       *config.Config
+	store        *storage.Store
+	manager      *feed.Manager // local sessions only; remote work goes through feedOps
+	feedOps      control.Subscriptions
+	forceRefresh bool
+
+	refreshSeq uint64 // identifies the latest bulk refresh, including failures
+	refreshErr error  // latest refresh-owned error, not unrelated UI failures
+	feedsSeq   uint64 // identifies the latest feed-metadata read
+	feedsErr   error  // latest metadata-read error
+
 	launcher         *media.Launcher
 	searchEngine     search.Searcher
-	searchEngineType string // "bleve" or "basic" - for UI display
+	searchEngineType string // "bleve", "remote" or "basic" - for UI display
 	icons            IconSet
 	keyHandler       *KeyHandler
 	feedList         list.Model
@@ -62,13 +57,12 @@ type App struct {
 	// from a search hit on a feed; otherwise ViewFeeds. navigateBack
 	// from ViewArticles uses this so search → feed-result → Esc returns
 	// the user to their search results rather than the feed list.
-	articlesOrigin  View
-	feeds           []*storage.Feed
-	articles        []*storage.Article
-	currentFeed     *storage.Feed
-	currentArticle  *storage.Article
-	feedToDelete    *storage.Feed
-	feedToRename    *storage.Feed
+	articlesOrigin View
+	feeds          []*storage.Feed
+	articles       []*storage.Article
+	currentFeed    *storage.Feed
+	currentArticle *storage.Article
+
 	searchResults   []searchResultItem
 	mediaURLs       []string // Current media URLs being displayed
 	width           int
@@ -114,17 +108,8 @@ type App struct {
 	pendingSearchQuery   string
 	searchDebounceMillis int
 
-	// Transient status bar message
-	statusText   string
-	statusKind   StatusKind
-	statusUntil  time.Time
-	statusTimers bool
-
-	// Subtle spinner in status bar for long ops
-	statusSpinner spinner.Model
-	spinnerActive bool
-	spinnerLabel  string
-	spinnerKind   StatusKind
+	statusModel
+	subscriptionModel
 
 	shutdownOnce sync.Once
 
@@ -171,7 +156,7 @@ func NewAppWithSession(session *control.Session, cfg *config.Config) *App {
 	return app
 }
 
-func newApp(store *storage.Store, cfg *config.Config, feedOps control.FeedOperations) *App {
+func newApp(store *storage.Store, cfg *config.Config, feedOps control.Subscriptions) *App {
 	feedList := list.New([]list.Item{}, list.NewDefaultDelegate(), 0, 0)
 	feedList.Title = ""
 	feedList.SetShowStatusBar(false)
@@ -583,54 +568,9 @@ func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.readerInitialPending = false
 		a.releaseReaderLoading()
 
-	case feedAddedMsg:
-		if a.staleMutation(msg.seq, "", nil) {
-			return a, a.reconcileMutation(msg.notAttempted)
-		}
-		a.addErr = a.setOperationError(a.addErr, msg.err)
-		if msg.err == nil {
-			a.view = ViewFeeds
-			a.setStatusWithKind(MsgAddedFeed(msg.title, msg.added), StatusSuccess, 0)
-			cmd := a.loadFeeds()
-			return a, cmd
-		}
-		if !msg.notAttempted {
-			cmd := a.reconcileFeeds()
-			return a, cmd
-		}
-	case feedRenamedMsg:
-		if a.staleMutation(msg.seq, msg.id, a.feedToRename) {
-			return a, a.reconcileMutation(msg.notAttempted)
-		}
-		a.renameErr = a.setOperationError(a.renameErr, msg.err)
-		if msg.err == nil {
-			a.view = ViewFeeds
-			a.feedToRename = nil
-			a.setStatusWithKind(MsgFeedRenamed, StatusSuccess, 0)
-			cmd := a.loadFeeds()
-			return a, cmd
-		}
-		if !msg.notAttempted {
-			cmd := a.reconcileFeeds()
-			return a, cmd
-		}
-
-	case feedDeletedMsg:
-		if a.staleMutation(msg.seq, msg.id, a.feedToDelete) {
-			return a, a.reconcileMutation(msg.notAttempted)
-		}
-		a.deleteErr = a.setOperationError(a.deleteErr, msg.err)
-		if msg.err == nil {
-			a.view = ViewFeeds
-			a.setStatusWithKind(MsgFeedDeleted, StatusSuccess, 0)
-			a.feedToDelete = nil
-			cmd := a.loadFeeds()
-			return a, cmd
-		}
-		if !msg.notAttempted {
-			cmd := a.reconcileFeeds()
-			return a, cmd
-		}
+	case feedAddedMsg, feedRenamedMsg, feedDeletedMsg:
+		cmd := a.finishMutation(msg)
+		return a, cmd
 
 	case refreshDoneMsg:
 		// Request generations order presentation, not coordinator execution.
@@ -790,525 +730,4 @@ func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 
 	return a, tea.Batch(cmds...)
-}
-
-func (a *App) View() string {
-	var content string
-
-	switch a.view {
-	case ViewFeeds:
-		if len(a.feeds) == 0 {
-			content = renderCentered(a.width, a.height-3, GetWelcomeMessage())
-		} else {
-			header := renderHeader("› feeds", "", a.width)
-			content = lipgloss.JoinVertical(lipgloss.Top, header, a.feedList.View())
-		}
-	case ViewArticles:
-		subtitle := ""
-		if a.currentFeed != nil {
-			// Show feed title or URL as subtitle, truncated
-			st := a.currentFeed.Title
-			if st == "" {
-				st = a.currentFeed.URL
-			}
-			subtitle = truncateForSubtitle(st, a.width)
-		}
-		header := renderHeader("› articles", subtitle, a.width)
-		content = lipgloss.JoinVertical(lipgloss.Top, header, a.articleList.View())
-	case ViewReader:
-		if a.loadingArticle {
-			content = renderCentered(a.width, a.height-3, renderMuted(MsgLoadingArticle))
-		} else {
-			content = a.viewport.View()
-		}
-	case ViewAddFeed:
-		header := renderHeader("› add feed", "Enter a feed URL and press Enter", a.width)
-		inputBox := renderInputFrame(a.textInput.View(), a.textInput.Focused(), a.width-4)
-		body := lipgloss.JoinVertical(
-			lipgloss.Center,
-			header,
-			"",
-			inputBox,
-			"",
-			renderHelp("Press Enter to add, Esc to cancel"),
-		)
-		content = renderCentered(a.width, a.height-3, body)
-	case ViewRenameFeed:
-		// Prepare current feed name
-		current := ""
-		if a.feedToRename != nil {
-			current = a.feedToRename.Title
-			if current == "" {
-				current = a.feedToRename.URL
-			}
-		}
-		header := renderHeader("› rename feed", "Update the feed title and press Enter", a.width)
-		inputBox := renderInputFrame(a.textInput.View(), a.textInput.Focused(), a.width-4)
-		body := lipgloss.JoinVertical(
-			lipgloss.Center,
-			header,
-			"",
-			inputBox,
-			"",
-			renderHelp("Enter: rename • Esc: cancel"),
-			"",
-			renderMuted("Current: "+current),
-		)
-		content = renderCentered(a.width, a.height-3, body)
-	case ViewDeleteConfirm:
-		feedName := "Unknown Feed"
-		if a.feedToDelete != nil {
-			feedName = a.feedToDelete.Title
-			if feedName == "" {
-				feedName = a.feedToDelete.URL
-			}
-		}
-
-		modalWidth := (a.width * 4) / 5
-		if modalWidth < MinNarrowWidth {
-			modalWidth = getModalWidth(a.width)
-			if modalWidth < MinModalWidth {
-				modalWidth = a.width
-			}
-		}
-
-		feedName = truncateForModal(feedName, modalWidth)
-
-		header := renderHeader("› delete feed", "This action cannot be undone", a.width)
-		body := lipgloss.JoinVertical(
-			lipgloss.Center,
-			header,
-			"",
-			renderModalQuestion("Delete this feed?", modalWidth),
-			"",
-			renderModalHighlight(feedName, modalWidth),
-			"",
-			renderModalInfo(renderMuted("This removes all articles."), modalWidth),
-			"",
-			"",
-			renderHelp("Enter: confirm • Esc: cancel"),
-		)
-		content = renderCentered(a.width, a.height-3, body)
-	case ViewSearch:
-		// Build header + subtitle with engine/context
-		subtitle := "global"
-		if article := a.searchContextArticle(); article != nil {
-			subtitle = "in article: " + article.Title
-		}
-		if _, ok := a.searchEngine.(search.DebugStatser); ok {
-			subtitle += " • full-text"
-		} else {
-			subtitle += " • basic"
-		}
-		// Truncate subtitle to fit
-		subtitle = truncateForSubtitle(subtitle, a.width)
-		header := renderHeader("› search", subtitle, a.width)
-
-		// Framed input
-		framedInput := renderInputFrame(a.searchInput.View(), a.searchInput.Focused(), a.searchInput.Width)
-
-		helpText := ""
-		switch {
-		case a.searchInput.Focused():
-			helpText = "Type to search • Tab/↓: results • Esc: back"
-		case len(a.searchList.Items()) > 0:
-			helpText = "↑↓: navigate • Enter: select • Tab/↑: search box • Esc: back"
-		default:
-			helpText = "No results found • Tab/↑: search box • Esc: back"
-		}
-
-		searchContent := lipgloss.JoinVertical(
-			lipgloss.Top,
-			header,
-			"",
-			framedInput,
-			renderMuted(helpText),
-			"",
-			a.searchList.View(),
-		)
-
-		content = ContentWrapper(a.width, a.height-3).Render(searchContent)
-	case ViewMedia:
-		content = a.mediaList.View()
-	}
-
-	customStatus := a.getCustomStatusBar()
-	separatorWidth := max(getSeparatorWidth(a.width), 0)
-	separator := SeparatorStyle.Render("─" + strings.Repeat("─", separatorWidth))
-
-	return lipgloss.JoinVertical(lipgloss.Top, content, separator, customStatus)
-}
-
-func (a *App) getCustomStatusBar() string {
-	// Highest priority: any error
-	if a.err != nil {
-		errorMsg := ErrorMessageStyle.Render(fmt.Sprintf("%s %s", a.icons.Error, terminaltext.Safe(a.err.Error())))
-
-		return StatusBarStyleWithPadding().
-			Width(a.width).
-			Render(errorMsg)
-	}
-
-	// Next: spinner for ongoing operations (refresh, loading article)
-	if a.spinnerActive {
-		left := a.statusSpinner.View()
-		label := strings.TrimSpace(terminaltext.Safe(a.spinnerLabel))
-		if label == "" {
-			label = "Working…"
-		}
-		st := a.statusStyle(a.spinnerKind)
-		msg := st.Render(left + " " + label)
-		return StatusBarStyleWithPadding().
-			Width(a.width).
-			Render(msg)
-	}
-
-	// Next: transient status message
-	if a.statusText != "" && time.Now().Before(a.statusUntil) {
-		st := a.statusStyle(a.statusKind)
-		statusMsg := st.Render(terminaltext.Safe(a.statusText))
-		return StatusBarStyleWithPadding().
-			Width(a.width).
-			Render(statusMsg)
-	}
-
-	commands := a.keyHandler.GetHelpForCurrentView()
-	commandText := strings.Join(commands, " • ")
-	if commandText == "" {
-		commandText = " " // ensure status bar always renders a line
-	}
-	return StatusBarStyleWithPadding().
-		Width(a.width).
-		Render(commandText)
-}
-
-// setStatus shows a transient status message for the given duration.
-func (a *App) setStatus(text string, d time.Duration) {
-	a.setStatusWithKind(text, StatusInfo, d)
-}
-
-// setStatusWithKind shows a transient status message for the given duration and kind.
-func (a *App) setStatusWithKind(text string, kind StatusKind, d time.Duration) {
-	a.statusText = text
-	a.statusKind = kind
-	// Cap duration to DefaultStatusDuration by default and as a maximum
-	maxDuration := DefaultStatusDuration
-	if d <= 0 || d > maxDuration {
-		d = maxDuration
-	}
-	a.statusUntil = time.Now().Add(d)
-}
-
-// startSpinner activates the status spinner with a label and returns a Cmd to tick it.
-func (a *App) startSpinner(label string) tea.Cmd {
-	return a.startSpinnerWithKind(label, StatusInfo)
-}
-
-// stopSpinner deactivates the status spinner.
-func (a *App) stopSpinner() {
-	a.spinnerActive = false
-	a.spinnerLabel = ""
-}
-
-// startSpinnerWithKind starts spinner with a severity kind.
-func (a *App) startSpinnerWithKind(label string, kind StatusKind) tea.Cmd {
-	a.spinnerActive = true
-	a.spinnerLabel = label
-	a.spinnerKind = kind
-	return a.statusSpinner.Tick
-}
-
-// statusStyle returns a style for a given status kind.
-func (a *App) statusStyle(kind StatusKind) lipgloss.Style {
-	switch kind {
-	case StatusSuccess:
-		return StatusSuccessStyle
-	case StatusWarn:
-		return StatusWarnStyle
-	case StatusError:
-		return StatusErrorStyle
-	default:
-		return StatusInfoStyle
-	}
-}
-
-// getSearchEngineStatus returns a formatted string showing the search engine type and status.
-func (a *App) getSearchEngineStatus() string {
-	prefix := ""
-	if a.icons.Search != "" {
-		prefix = a.icons.Search + " "
-	}
-	switch a.searchEngineType {
-	case "bleve":
-		return StatusSuccessStyle.Render(prefix + "bleve")
-	case "remote":
-		return StatusInfoStyle.Render(prefix + "remote")
-	case "basic":
-		return StatusWarnStyle.Render(prefix + "basic")
-	default:
-		return StatusInfoStyle.Render(prefix + "unknown")
-	}
-}
-
-type feedItem struct {
-	feed *storage.Feed
-}
-
-func (i feedItem) Title() string {
-	if i.feed.LastError != "" {
-		return terminaltext.Safe(i.feed.Title) + " " + StatusErrorStyle.Render("✗ fetch failed")
-	}
-	return terminaltext.Safe(i.feed.Title)
-}
-
-func (i feedItem) Description() string {
-	if i.feed.LastError == "" {
-		return terminaltext.Safe(i.feed.Description)
-	}
-	line := "last refresh failed"
-	if !i.feed.LastErrorAt.IsZero() {
-		line += " " + i.feed.LastErrorAt.Format("Jan 2, 15:04")
-	}
-	line += ": " + truncateEnd(terminaltext.Safe(i.feed.LastError), defaultMaxDescriptionLength)
-	return ErrorMessageStyle.Render(line)
-}
-
-func (i feedItem) FilterValue() string { return terminaltext.Safe(i.feed.Title) }
-
-type articleItem struct {
-	article    *storage.Article
-	maxDescLen int
-}
-
-func (i articleItem) Title() string {
-	star := ""
-	if i.article.Starred {
-		star = StarStyle.Render("★ ")
-	}
-	if i.article.Read {
-		return star + ReadItemStyle.Render(terminaltext.Safe(i.article.Title))
-	}
-	return star + UnreadItemStyle.Render("● "+terminaltext.Safe(i.article.Title))
-}
-
-func (i articleItem) Description() string {
-	desc := terminaltext.Safe(i.article.Description)
-	limit := i.maxDescLen
-	if limit <= 0 {
-		limit = defaultMaxDescriptionLength
-	}
-	desc = truncateEnd(desc, limit)
-
-	timeStr := ""
-	if !i.article.Published.IsZero() {
-		timeStr = TimeStyle.Render(" • " + i.article.Published.Format("Jan 2, 15:04"))
-	}
-
-	return renderMuted(desc) + timeStr
-}
-
-func (i articleItem) FilterValue() string { return terminaltext.Safe(i.article.Title) }
-
-type searchResultItem struct {
-	feed      *storage.Feed
-	article   *storage.Article
-	icons     *IconSet
-	isArticle bool
-}
-
-func (i searchResultItem) Title() string {
-	icons := i.iconSet()
-	if i.isArticle {
-		if i.article.Read {
-			return ReadItemStyle.Render(withIcon(icons.Article, terminaltext.Safe(i.article.Title)))
-		}
-		marker := icons.Article
-		if marker == "" {
-			marker = icons.Unread
-		}
-		return UnreadItemStyle.Render(withIcon(marker, terminaltext.Safe(i.article.Title)))
-	}
-
-	return FeedTitleStyle.Render(withIcon(icons.Feed, terminaltext.Safe(i.feed.Title)))
-}
-
-func (i searchResultItem) iconSet() IconSet {
-	if i.icons != nil {
-		return *i.icons
-	}
-	return unicodeIcons
-}
-
-func (i searchResultItem) Description() string {
-	if i.isArticle {
-		desc := truncateEnd(terminaltext.Safe(i.article.Description), searchResultDescLength)
-
-		// Show which feed this article belongs to
-		feedName := "Unknown Feed"
-		if i.feed != nil {
-			feedName = i.feed.Title
-			if feedName == "" {
-				feedName = i.feed.URL
-			}
-		}
-
-		timeStr := ""
-		if !i.article.Published.IsZero() {
-			timeStr = i.article.Published.Format("Jan 2")
-		}
-
-		return renderMuted(desc + " • from " + feedName + " • " + timeStr)
-	}
-
-	url := truncateMiddle(terminaltext.Safe(i.feed.URL), 80)
-	return renderMuted(url)
-}
-
-func (i searchResultItem) FilterValue() string {
-	if i.isArticle {
-		return terminaltext.Safe(i.article.Title + " " + i.article.Description)
-	}
-	return terminaltext.Safe(i.feed.Title + " " + i.feed.Description)
-}
-
-type mediaItem struct {
-	url       string
-	icons     *IconSet
-	mediaType media.Type
-	index     int
-	total     int
-	// isArticle marks the synthetic "open article" entry that
-	// openMediaList prepends so users can still reach the parent
-	// article's canonical URL even when the article carries multiple
-	// media URLs. The entry is not part of currentArticle.MediaURLs.
-	isArticle bool
-}
-
-func (i mediaItem) Title() string {
-	icons := unicodeIcons
-	if i.icons != nil {
-		icons = *i.icons
-	}
-	if i.isArticle {
-		return withIcon(icons.Article, "Open article")
-	}
-	var typeStr string
-	switch i.mediaType {
-	case media.TypeVideo:
-		typeStr = withIcon(icons.Video, "Video")
-	case media.TypeImage:
-		typeStr = withIcon(icons.Image, "Image")
-	case media.TypeAudio:
-		typeStr = withIcon(icons.Audio, "Audio")
-	case media.TypePDF:
-		typeStr = withIcon(icons.PDF, "PDF")
-	default:
-		typeStr = "Unknown"
-	}
-	return fmt.Sprintf("%s %d/%d", typeStr, i.index+1, i.total)
-}
-
-func (i mediaItem) Description() string {
-	// Show truncated URL
-	url := truncateMiddle(terminaltext.Safe(i.url), 80)
-	return url
-}
-
-func (i mediaItem) FilterValue() string {
-	return terminaltext.Safe(i.url)
-}
-
-type feedsLoadedMsg struct {
-	feeds []*storage.Feed
-	seq   uint64
-}
-
-type articlesLoadedMsg struct {
-	feedID     string
-	seq        uint64
-	err        error
-	articles   []*storage.Article
-	cursor     string
-	appendPage bool
-	hasMore    bool
-}
-
-// articleReadToggledMsg reports the result of an in-place read-state
-// flip. The handler mutates the article's Read field on the Update
-// goroutine; the list re-reads it on the next render frame so no
-// SetItem call is needed and the user's selection / scroll position
-// stays put — unlike a full loadArticles reload which resets both.
-type articleReadToggledMsg struct {
-	articleID string
-	seq       uint64
-	err       error
-	read      bool
-}
-
-// articleStarToggledMsg reports the result of an in-place star-state flip,
-// mirroring articleReadToggledMsg: the article's Starred field is mutated
-// on the Update goroutine and re-read on the next render frame, so the
-// list updates without a reload and the selection stays put.
-type articleStarToggledMsg struct {
-	articleID string
-	seq       uint64
-	err       error
-	starred   bool
-}
-
-type articleRenderedMsg struct {
-	articleID string
-	seq       uint64
-	content   string
-	err       error
-}
-
-type feedAddedMsg struct {
-	seq          uint64
-	err          error
-	added        int
-	title        string
-	notAttempted bool // local validation/unavailable operations cannot have committed
-}
-
-type errorMsg struct {
-	err           error
-	refreshSeq    uint64 // nonzero only for bulk-refresh failures
-	feedsSeq      uint64 // nonzero only for feed-metadata read failures
-	preserveError bool   // a failed mutation's reconciliation must not displace errors
-}
-
-type feedDeletedMsg struct {
-	seq          uint64
-	id           string
-	err          error
-	notAttempted bool
-}
-
-type searchResultsMsg struct {
-	seq       int
-	articleID string
-	results   []searchResultItem
-	err       error
-}
-
-type feedRenamedMsg struct {
-	seq          uint64
-	id           string
-	err          error
-	notAttempted bool
-}
-
-// refreshDoneMsg summarizes a refresh operation outcome
-type refreshDoneMsg struct {
-	seq           uint64
-	updatedFeeds  int
-	addedArticles int
-	errors        int
-	docCount      int
-}
-
-// searchDebounceFireMsg is emitted after a short delay to trigger a debounced search.
-type searchDebounceFireMsg struct {
-	seq int
 }
