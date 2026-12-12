@@ -195,7 +195,7 @@ func TestRemoteFeedLifecycleUpdatesSearch(t *testing.T) {
 
 	canonical, _ := ipc.CanonicalDBPath(dbPath)
 	endpoint := ipc.NewEndpoint(canonical)
-	rpcServer, err := NewRPCServer(endpoint, store, NewMutationCoordinator(&LocalOps{Store: store, Manager: manager}))
+	rpcServer, err := NewRPCServerWithSearch(endpoint, store, NewMutationCoordinator(&LocalOps{Store: store, Manager: manager}), searcher)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,16 +217,26 @@ func TestRemoteFeedLifecycleUpdatesSearch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	results, err := searcher.Search("firstunique", 10)
+	results, err := session.Search.Search("firstunique", 10)
 	if err != nil || len(results) == 0 {
 		t.Fatalf("search after add = %#v, %v", results, err)
 	}
 
+	if _, err = session.Search.Search("invalid", -1); !errors.Is(err, ipc.ErrInvalidArgument) {
+		t.Fatalf("invalid search: %v", err)
+	}
+	if _, err = session.Feeds.RenameFeed(t.Context(), value.ID, "renamedunique"); err != nil {
+		t.Fatal(err)
+	}
+	results, err = session.Search.Search("renamedunique", 10)
+	if err != nil || len(results) != 1 || results[0].Feed.Title != "renamedunique" {
+		t.Fatalf("search after rename: %+v %v", results, err)
+	}
 	version.Store(1)
 	if refreshErr := session.Feeds.RefreshFeed(context.Background(), value.ID, true); refreshErr != nil {
 		t.Fatal(refreshErr)
 	}
-	results, err = searcher.Search("secondunique", 10)
+	results, err = session.Search.Search("secondunique", 10)
 	if err != nil || len(results) == 0 {
 		t.Fatalf("search after refresh = %#v, %v", results, err)
 	}
@@ -234,7 +244,7 @@ func TestRemoteFeedLifecycleUpdatesSearch(t *testing.T) {
 	if deleteErr := session.Feeds.DeleteFeed(context.Background(), value.ID); deleteErr != nil {
 		t.Fatal(deleteErr)
 	}
-	results, err = searcher.Search("secondunique", 10)
+	results, err = session.Search.Search("secondunique", 10)
 	if err != nil || len(results) != 0 {
 		t.Fatalf("search after delete = %#v, %v", results, err)
 	}

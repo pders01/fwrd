@@ -698,7 +698,7 @@ func runServe(cmd *cobra.Command, _ []string) {
 		// getStore canonicalized and validated this exact path before opening
 		// bbolt, so the endpoint identity cannot describe a different file.
 		ep := ipc.NewEndpoint(cfg.Database.Path)
-		rpcSrv, err := control.NewRPCServer(ep, store, coord)
+		rpcSrv, err := control.NewRPCServerWithSearch(ep, store, coord, searcher)
 		if err != nil {
 			_ = ln.Close()
 			return fmt.Errorf("start IPC server: %w", err)

@@ -9,14 +9,16 @@ import (
 	"github.com/pders01/fwrd/internal/config"
 	"github.com/pders01/fwrd/internal/feed"
 	"github.com/pders01/fwrd/internal/ipc"
+	"github.com/pders01/fwrd/internal/search"
 	"github.com/pders01/fwrd/internal/storage"
 )
 
 // Session bundles storage access and feed lifecycle operations so CLI
 // commands can use them without branching on local versus remote access.
 type Session struct {
-	Store *storage.Store
-	Feeds Subscriptions
+	Store  *storage.Store
+	Feeds  Subscriptions
+	Search search.Searcher
 
 	client  *ipc.Client // non-nil when using IPC
 	closers []io.Closer // local listeners/indexes, closed before Store
@@ -152,8 +154,10 @@ func openRemote(ep ipc.Endpoint, cfg *config.Config) (*Session, error) {
 		_ = client.Close()
 		return nil, fmt.Errorf("connect feed operations to serve: %w", err)
 	}
+	store := storage.NewRPCStore(client)
 	return &Session{
-		Store:   storage.NewRPCStore(client),
+		Store:   store,
+		Search:  remoteSearch{Engine: search.NewEngine(store), client: client},
 		Feeds:   newRemoteOps(operations, cfg),
 		client:  client,
 		closers: []io.Closer{operations},

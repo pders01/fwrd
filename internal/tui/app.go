@@ -168,7 +168,10 @@ func NewAppWithSession(session *control.Session, cfg *config.Config) *App {
 	if !session.IsRemote() {
 		return NewApp(session.Store, cfg)
 	}
-	return newApp(session.Store, cfg, nil, session.Feeds, true)
+	app := newApp(session.Store, cfg, nil, session.Feeds, true)
+	app.searchEngine = session.Search
+	app.searchEngineType = "remote"
+	return app
 }
 
 func newApp(store *storage.Store, cfg *config.Config, manager *feed.Manager, feedOps control.FeedOperations, remote bool) *App {
@@ -1111,6 +1114,8 @@ func (a *App) getSearchEngineStatus() string {
 	switch a.searchEngineType {
 	case "bleve":
 		return StatusSuccessStyle.Render(prefix + "bleve")
+	case "remote":
+		return StatusInfoStyle.Render(prefix + "remote")
 	case "basic":
 		return StatusWarnStyle.Render(prefix + "basic")
 	default:

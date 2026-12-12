@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/pders01/fwrd/internal/ipc"
+	"github.com/pders01/fwrd/internal/search"
 	"github.com/pders01/fwrd/internal/storage"
 )
 
@@ -29,6 +30,7 @@ const (
 type RPCServer struct {
 	store         *storage.Store
 	coordinator   *MutationCoordinator
+	searcher      search.Searcher
 	databaseID    string
 	ln            net.Listener
 	operations    context.Context
@@ -47,6 +49,11 @@ type RPCServer struct {
 
 // NewRPCServer creates a server that listens on the given endpoint.
 func NewRPCServer(endpoint ipc.Endpoint, store *storage.Store, coord *MutationCoordinator) (*RPCServer, error) {
+	return NewRPCServerWithSearch(endpoint, store, coord, search.NewEngine(store))
+}
+
+// NewRPCServerWithSearch borrows the same searcher used by the web reader.
+func NewRPCServerWithSearch(endpoint ipc.Endpoint, store *storage.Store, coord *MutationCoordinator, engine search.Searcher) (*RPCServer, error) {
 	if store == nil || coord == nil {
 		return nil, errors.New("RPC server requires a store and mutation coordinator")
 	}
@@ -59,6 +66,7 @@ func NewRPCServer(endpoint ipc.Endpoint, store *storage.Store, coord *MutationCo
 	return &RPCServer{
 		store:         store,
 		coordinator:   coord,
+		searcher:      engine,
 		databaseID:    endpoint.DatabaseID,
 		ln:            ln,
 		operations:    operations,
@@ -525,6 +533,8 @@ func (s *RPCServer) dispatch(ctx context.Context, conn net.Conn, req *ipc.Reques
 		}
 		s.writeResult(conn, req.ID, value)
 
+	case "Search":
+		s.dispatchSearch(conn, req)
 	case "GetFeed":
 		dispatchIDResult(s, conn, req, s.store.GetFeed)
 

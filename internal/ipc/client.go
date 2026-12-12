@@ -240,7 +240,7 @@ func (c *Client) CallWithContext(ctx context.Context, method string, params, res
 
 func readOnlyMethod(method string) bool {
 	switch method {
-	case "GetFeed", "GetAllFeeds", "GetArticle", "GetArticlesWithCursor", "FeedStats":
+	case "Search", "GetFeed", "GetAllFeeds", "GetArticle", "GetArticlesWithCursor", "FeedStats":
 		return true
 	default:
 		return false
