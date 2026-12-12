@@ -37,6 +37,7 @@ type features struct {
 	anchors                                         []string // capitalized words, including sentence-initial names
 	events                                          []string
 	subject                                         string
+	directions                                      direction
 }
 
 func extract(item Item) features {
@@ -47,7 +48,12 @@ func extract(item Item) features {
 	// Preserve the actor in common “X launches Y” headline templates.
 	if len(words) > 1 {
 		switch words[1] {
-		case "launch", "release", "approve", "adopt", "announce", "reject", "unveil", "introduce", "sign", "win", "cut", "ban", "buy", "acquire", "report":
+		case "beaten", "defeated":
+			// The tokenizer removes “by”; use the winner for passive results.
+			if len(words) > 2 && strings.Contains(strings.ToLower(a.Title[:min(len(a.Title), 4096)]), words[1]+" by ") {
+				f.subject = words[2]
+			}
+		case "beat", "defeat", "launch", "release", "approve", "adopt", "announce", "reject", "unveil", "introduce", "sign", "win", "cut", "ban", "buy", "acquire", "report":
 			f.subject = words[0]
 		}
 	}
@@ -83,6 +89,7 @@ func terms(text string, limit int, title *features) []string {
 		}
 		word = normalizeWord(word)
 		if title != nil {
+			title.directions |= directionOf(word)
 			if strings.ContainsFunc(word, unicode.IsDigit) || calendarTerm(word) {
 				title.identifiers = append(title.identifiers, word)
 			}
@@ -123,6 +130,20 @@ func normalizeWord(word string) string {
 		return "explosion"
 	case "resigned":
 		return "resign"
+	case "won":
+		return "win"
+	case "unveiled":
+		return "unveil"
+	case "acquired":
+		return "acquire"
+	case "blocked":
+		return "block"
+	case "vetoes", "vetoed":
+		return "veto"
+	case "passes", "passed":
+		return "pass"
+	case "fined":
+		return "fine"
 	case "arrested":
 		return "arrest"
 	case "denies", "denied":
@@ -143,6 +164,46 @@ func normalizeWord(word string) string {
 		return strings.TrimSuffix(word, "s")
 	}
 	return word
+}
+
+// Direction cues only veto contradictory reports. A single shared verb is
+// not positive evidence for grouping, and a headline may give both sides.
+type direction uint8
+
+const (
+	opening direction = 1 << iota
+	closing
+	increasing
+	decreasing
+	accepted
+	blocked
+)
+
+func directionOf(term string) direction {
+	switch term {
+	case "open", "opened", "reopen", "reopened":
+		return opening
+	case "close", "closed", "closure", "shut", "shutdown":
+		return closing
+	case "raise", "raised", "increase", "increased", "rise", "rose", "hike":
+		return increasing
+	case "cut", "lower", "lowered", "decrease", "decreased", "fall", "fell", "drop":
+		return decreasing
+	case "approve", "adopt", "pass", "allow", "allowed":
+		return accepted
+	case "block", "veto", "reject", "rejected", "ban":
+		return blocked
+	}
+	return 0
+}
+
+func (d direction) conflicts(other direction) bool {
+	for _, axis := range [...]direction{opening | closing, increasing | decreasing, accepted | blocked} {
+		if d&axis != 0 && other&axis != 0 && d&other&axis == 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // Compare possible place/adjective pairs (Australia, Australian) only

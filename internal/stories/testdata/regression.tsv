@@ -1,0 +1,46 @@
+# event	source	headline
+school	A	Teachers approve Lakeshore school contract
+school	B	Lakeshore school contract approved by teachers
+dispute	C	Teachers reject Lakeshore school contract
+bridge	A	Major storm shuts Westport bridge
+bridge	B	Westport bridge shut by major storm
+repair	C	Westport bridge repairs begin after major storm
+election	A	Imani Beck wins coastal council election
+election	B	Coastal council election won by Imani Beck
+debate	C	Imani Beck challenges council election result
+research	A	Saturn moon study reveals underground ocean
+research	B	New study reveals underground ocean on Saturn moon
+mission	C	Probe launches toward Saturn moon to study ocean
+law	A	Senate approves forest conservation bill
+law	B	Forest conservation bill approved by Senate
+veto	C	Governor vetoes forest conservation bill
+funding	A	City council approves $12 million library expansion
+funding	B	City council approved $12 million library expansion
+budget	C	City council approves $18 million library expansion
+release	A	Quartz 7.1 ships with performance improvements
+release	B	Quartz 7.1 ships with major performance improvements
+patch	C	Quartz 7.1.1 ships with performance improvements
+obituary	A	Conductor Mario Vale dies at 93
+obituary	B	Remembering Mario Vale, who died this week
+concert	C	Mario Vale leads final orchestra concert
+sport	A	Rovers beat Albion in league semifinal
+sport	B	Albion beaten by Rovers in league semifinal
+reverse	C	Albion beat Rovers in league semifinal
+theater	A	Rialto theater opens in Brighton
+theater	B	Brighton Rialto theater opens
+closure	C	Rialto theater closes in Brighton
+weather	A	Earthquake strikes eastern Taiwan
+weather	B	Powerful earthquake strikes eastern Taiwan
+other	C	Earthquake strikes eastern Indonesia
+gadget	A	Meridian unveils folding phone in Lisbon
+gadget	B	Folding phone unveiled by Meridian in Lisbon
+rival	C	Sunbeam unveils folding phone in Lisbon
+garden	A	Botanical garden opens butterfly exhibit
+garden	B	Butterfly exhibit opens at botanical garden
+gallery	C	Botanical garden opens photography exhibit
+digest	A	Evening roundup: October 4, 2026
+newsletter	B	Technology newsletter: October 4, 2026
+sponsor	C	Today's sponsors: October 4, 2026
+inflation	A	Annual inflation falls to 3 percent
+inflation	B	Annual inflation falls to 3 percent in August
+increase	C	Annual inflation rises to 3 percent

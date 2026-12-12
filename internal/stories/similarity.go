@@ -97,10 +97,11 @@ func similarity(a, b *document, window time.Duration, weights map[string]int, ex
 		return e
 	}
 	e.Title = dice(weight, a.titleWeight+b.titleWeight)
-	if e.Rejection == "" && conflictingNames(a, b, common) {
+	if e.Rejection == "" && conflictingNames(a, b, common) && (gap > 24*time.Hour || !sharedNameDeath(a, b)) {
 		e.Rejection = "different names in the same headline template"
 	}
-	if !explain && (e.Rejection != "" || e.Title < 35 && (gap > 24*time.Hour || len(a.events) == 0 || len(b.events) == 0)) {
+	weakTitle := e.Title < 35 && (gap > 24*time.Hour || len(a.events) == 0 || len(b.events) == 0)
+	if !explain && (e.Rejection != "" || weakTitle) {
 		return Evidence{}
 	}
 	pairs, _ := overlap(a.phrases, b.phrases, nil, phrases)
@@ -114,8 +115,10 @@ func similarity(a, b *document, window time.Duration, weights map[string]int, ex
 	}
 	if e.Rejection == "" && e.Signature == "" {
 		switch {
-		case e.Title < 35 && (gap > 24*time.Hour || len(a.events) == 0 || len(b.events) == 0):
+		case weakTitle:
 			e.Rejection = "weak title overlap"
+		case desc < 3 && divergingDetails(a, b, common, e.Title):
+			e.Rejection = "different details around a shared subject"
 		case common < 3 && (pairs == 0 || desc < 3), common < 4 && pairs == 0 && desc < 3:
 			e.Rejection = "insufficient shared context"
 		}
@@ -152,6 +155,9 @@ func conflict(a, b *document) string {
 	if a.negative != b.negative {
 		return "different polarity"
 	}
+	if a.directions.conflicts(b.directions) {
+		return "opposing actions"
+	}
 	if a.subject != "" && b.subject != "" && a.subject != b.subject {
 		return "different headline actors"
 	}
@@ -164,10 +170,40 @@ func conflict(a, b *document) string {
 	return ""
 }
 
-// A recurring template can score nearly perfectly even though the only
-// changed word identifies a different city, person or organization.
-func conflictingNames(a, b *document, common int) bool {
+// Two reports can repeat an entire subject verbatim while the remaining
+// words describe separate developments. Use both weighted and unweighted
+// overlap because IDF can overvalue rare words in small editions.
+func divergingDetails(a, b *document, common, titleScore int) bool {
+	if common == len(a.title) || common == len(b.title) {
+		return false
+	}
+	return titleScore < 70 && dice(common, len(a.title)+len(b.title)) < 75 || changedModifier(a, b, common)
+}
+
+// Detect a single substitution before the same word, for instance
+// “butterfly exhibit” versus “photography exhibit”.
+func changedModifier(a, b *document, common int) bool {
 	if len(a.title) != common+1 || len(b.title) != common+1 {
+		return false
+	}
+	for _, phrase := range a.phrases {
+		left, right, _ := strings.Cut(phrase, " ")
+		if !slices.Contains(a.title, right) || slices.Contains(b.title, left) {
+			continue
+		}
+		for _, term := range b.title {
+			if !slices.Contains(a.title, term) && slices.Contains(b.phrases, term+" "+right) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// A recurring template can score nearly perfectly even though the only
+// changed wording identifies a different city, person or organization.
+func conflictingNames(a, b *document, common int) bool {
+	if len(a.title) == common || len(b.title) == common || len(a.title) > common+2 || len(b.title) > common+2 {
 		return false
 	}
 	unmatched := func(left, right *document) bool {
@@ -177,6 +213,21 @@ func conflictingNames(a, b *document, common int) bool {
 		})
 	}
 	return unmatched(a, b) && unmatched(b, a)
+}
+
+func sharedNameDeath(a, b *document) bool {
+	if !slices.Contains(a.events, "died") || !slices.Contains(b.events, "died") {
+		return false
+	}
+	for _, phrase := range a.phrases {
+		left, right, _ := strings.Cut(phrase, " ")
+		if left != right && slices.Contains(a.anchors, left) && slices.Contains(a.anchors, right) &&
+			slices.Contains(b.anchors, left) && slices.Contains(b.anchors, right) && slices.Contains(b.phrases, phrase) &&
+			(slices.Contains(a.phrases, phrase+" died") || slices.Contains(b.phrases, phrase+" died")) {
+			return true
+		}
+	}
+	return false
 }
 
 // Long headlines dilute similarity. Within one day, a specific event cue,
@@ -194,13 +245,8 @@ func eventSignature(a, b *document, pairs int) string {
 	if len(names) == 0 {
 		return ""
 	}
-	for _, phrase := range a.phrases {
-		left, right, _ := strings.Cut(phrase, " ")
-		if left != right && slices.Contains(names, left) && slices.Contains(names, right) &&
-			slices.Contains(b.phrases, phrase) &&
-			(slices.Contains(a.phrases, phrase+" died") || slices.Contains(b.phrases, phrase+" died")) {
-			return "shared event and name phrase"
-		}
+	if sharedNameDeath(a, b) {
+		return "shared event and name phrase"
 	}
 	overlap(a.title, b.title, nil, &terms)
 	if !slices.ContainsFunc(terms, func(w string) bool {

@@ -1,0 +1,31 @@
+# event	source	headline
+air	A	Wind grounds all flights at Linden airport
+air	B	Linden airport suspends departures as high winds hit
+ferry	C	Ferries cancelled as high winds hit Linden
+plant	A	Atlas to build solar panel factory in Kent
+plant	B	Atlas to build new solar panel factory in Kent
+jobs	C	Atlas cuts hundreds of jobs in Kent
+outage	A	CloudBox outage disrupts online banking across Europe
+outage	B	Online banking disrupted across Europe by CloudBox outage
+breach	C	CloudBox confirms customer data leak in Europe
+resign	A	Portland transport chief Alex Wong resigns
+resign	B	Alex Wong steps down as Portland transit boss
+replacement	C	Portland names new transport chief
+final	A	Pumas beat Lions in cup final
+final	B	Lions beaten by Pumas in cup final
+preview	C	Pumas prepare to face Lions ahead of cup final
+trial	A	Summit drug trial fails to meet primary goal
+trial	B	Summit drug trial misses key target
+phase	C	Summit begins new drug trial in Canada
+grant	A	University wins $5 million grant for marine research
+grant	B	University wins $5 million marine research grant
+second	C	University wins $2 million grant for marine research
+books	A	Nora Lane wins Franklin literary prize
+books	B	Franklin literary prize goes to Nora Lane
+festival	C	Nora Lane to speak at Franklin literature festival
+vessel	A	Rescue crews find missing ferry off Malta
+vessel	B	Missing ferry found off Malta
+search	C	Search begins for missing ferry near Malta
+strike	A	Bus drivers end strike after pay deal
+strike	B	Pay deal ends bus drivers strike
+union	C	Bus drivers begin second strike over pensions

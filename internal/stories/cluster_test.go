@@ -59,6 +59,7 @@ func TestEventPairs(t *testing.T) {
 		{"date", "Port strike planned for 2026-03-01", "Port strike planned for 2026-03-02", false},
 		{"different month", "Rail strike scheduled for April 17", "Rail strike scheduled for July 17", false},
 		{"opposite", "Senate approves historic railway funding bill", "Senate rejects historic railway funding bill", false},
+		{"veto", "Council passes new downtown parking bill", "Council vetoes new downtown parking bill", false},
 		{"topic", "SQLite query planner changes explained", "SQLite extension guide for developers", false},
 		{"same subject", "OpenAI introduces new model for developers", "OpenAI cuts prices for developers", false},
 		{"unrelated launches", "Apple launches new privacy controls for developers", "Google launches new privacy controls for developers", false},

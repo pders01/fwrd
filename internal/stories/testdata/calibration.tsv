@@ -1,0 +1,47 @@
+# event	source	headline
+transit	A	Metro workers approve new wage agreement after strike
+transit	B	Metro workers approve wage agreement after strike
+transit	C	Wage agreement approved by striking Metro workers
+walkout	D	Metro workers announce weekend strike over wages
+judge	A	Court blocks Riverport airport expansion plan
+judge	B	Riverport airport expansion plan blocked by court
+permit	C	Court approves Lakeside airport expansion plan
+mayor	A	Lina Ortiz wins Harbor City mayoral election
+mayor	B	Harbor City mayoral election won by Lina Ortiz
+race	C	Elena Hart wins Harbor City mayoral election
+orbit	A	Vega space telescope enters orbit around Mars
+orbit	B	Vega telescope enters Mars orbit
+launch	C	Vega space telescope launches on mission to Mars
+summit	A	Climate summit opens in Nairobi
+summit	B	Nairobi climate summit opens
+close	C	Climate summit closes in Nairobi
+latest	A	Orchid 4.12.2 released with memory fixes
+latest	B	Orchid 4.12.2 release fixes memory issues
+older	C	Orchid 4.12.1 released with memory fixes
+quake	A	Strong earthquake strikes southern Italy
+quake	B	Earthquake strikes southern Italy
+other-quake	C	Strong earthquake strikes southern Greece
+charges	A	Regulator fines North Bank for hidden fees
+charges	B	North Bank fined by regulator for hidden fees
+other-bank	C	Regulator fines South Bank for hidden fees
+author	A	Samira Hale, award winning poet, dies at 76
+author	B	Samira Hale, RIP
+award	C	Samira Hale wins national poetry award
+chip	A	Aurora launches new tablet for students
+chip	B	Aurora launched tablet for students
+rival	C	Pulse launches new tablet for students
+airport	A	Heavy snow shuts Greenwood airport
+airport	B	Greenwood airport shut by heavy snow
+reopen	C	Greenwood airport reopens after heavy snow
+roundup	A	Morning edition: November 17, 2026
+brief	B	Daily briefing: November 17, 2026
+readlist	C	Reading list: November 17, 2026
+sport	A	Tigers beat Falcons in championship final
+sport	B	Falcons beaten by Tigers in championship final
+rematch	C	Falcons beat Tigers in championship final
+merger	A	Blue Peak acquires Harbor Labs
+merger	B	Harbor Labs acquired by Blue Peak
+rumor	C	Blue Peak denies plans to acquire Harbor Labs
+rates	A	Central bank raises interest rates by 25 points
+rates	B	Central bank raises interest rates by 25 basis points
+cut	C	Central bank cuts interest rates by 25 points
