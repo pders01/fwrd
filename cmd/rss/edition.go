@@ -41,22 +41,27 @@ func reportEditionDiagnostics(cmd *cobra.Command, _ []string) error {
 func newStoriesCommand() *cobra.Command {
 	var asJSON, explain bool
 	var window time.Duration
+	var nearMisses int
 	cmd := &cobra.Command{
 		Use:   "stories",
 		Short: "Inspect experimental cross-source story groups without changing the edition",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if nearMisses < 0 || nearMisses > 50 {
+				return fmt.Errorf("--near-misses must be between 0 and 50")
+			}
 			if window <= 0 {
 				return fmt.Errorf("--window must be positive")
 			}
 			return withEdition(func(e *editorial.Edition, feeds []*storage.Feed, opts editorial.Options) error {
-				model := e.ClusterStories(feeds, stories.Options{Now: opts.Now, Window: window})
+				model := e.ClusterStories(feeds, stories.Options{Now: opts.Now, Window: window, NearMissLimit: nearMisses})
 				return stories.WriteReport(cmd.OutOrStdout(), model, asJSON, explain)
 			})
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "emit machine-readable JSON")
 	cmd.Flags().BoolVar(&explain, "explain", false, "show why articles matched the representative headline")
+	cmd.Flags().IntVar(&nearMisses, "near-misses", 0, "show up to N similar but ungrouped pairs (0–50)")
 	cmd.Flags().DurationVar(&window, "window", stories.DefaultWindow, "maximum time between any two articles in a story")
 	return cmd
 }

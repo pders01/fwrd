@@ -21,6 +21,13 @@ type report struct {
 	Distinct   int           `json:"distinct_stories"`
 	Reduction  float64       `json:"headline_reduction_percent"`
 	Groups     []groupReport `json:"groups"`
+	NearMisses []missReport  `json:"near_misses,omitempty"`
+}
+type missReport struct {
+	Pair     [2]articleReport `json:"pair"`
+	Score    int              `json:"score"`
+	Reason   string           `json:"reason"`
+	Evidence *Evidence        `json:"evidence,omitempty"`
 }
 type groupReport struct {
 	ID             string          `json:"id"`
@@ -42,6 +49,10 @@ type articleReport struct {
 	Match          *Evidence `json:"match,omitempty"`
 }
 
+func reportArticle(item Item) articleReport {
+	return articleReport{Title: item.Article.Title, Source: item.Source, Desk: item.Desk, Published: item.Article.Published}
+}
+
 func makeReport(m *Model, explain bool) report {
 	r := report{Window: m.Window.String(), Threshold: MinScore, Distinct: len(m.Stories), Groups: []groupReport{}}
 	for _, s := range m.Stories {
@@ -55,7 +66,8 @@ func makeReport(m *Model, explain bool) report {
 			SourceCount: s.SourceCount, MinSimilarity: s.MinSimilarity, FirstPublished: s.FirstPublished, LastPublished: s.LastPublished}
 		for _, item := range s.Coverage {
 			a := item.Article
-			entry := articleReport{Title: a.Title, Source: item.Source, Desk: item.Desk, Published: a.Published, Representative: a == s.Headline.Article}
+			entry := reportArticle(item)
+			entry.Representative = a == s.Headline.Article
 			if explain && !entry.Representative {
 				e := s.Evidence[a.ID]
 				entry.Match = &e
@@ -66,6 +78,14 @@ func makeReport(m *Model, explain bool) report {
 	}
 	if r.Articles > 0 {
 		r.Reduction = 100 * float64(r.Articles-r.Distinct) / float64(r.Articles)
+	}
+	for i := range m.NearMisses {
+		miss := &m.NearMisses[i]
+		p := missReport{Pair: [2]articleReport{reportArticle(miss.Left), reportArticle(miss.Right)}, Score: miss.Evidence.Score, Reason: miss.Evidence.Rejection}
+		if explain {
+			p.Evidence = &miss.Evidence
+		}
+		r.NearMisses = append(r.NearMisses, p)
 	}
 	return r
 }
@@ -100,6 +120,19 @@ func WriteReport(w io.Writer, m *Model, asJSON, explain bool) error {
 			fmt.Fprintf(&out, "  %s %s [%s]  %s\n", marker, oneLine(a.Source), oneLine(a.Desk), oneLine(a.Title))
 			if a.Match != nil {
 				writeEvidence(&out, a.Match)
+			}
+		}
+	}
+	if len(r.NearMisses) > 0 {
+		fmt.Fprintln(&out, "\nNear misses (raw similarity, not grouped):")
+		for i := range r.NearMisses {
+			p := &r.NearMisses[i]
+			fmt.Fprintf(&out, "  %d/100 · %s\n", p.Score, p.Reason)
+			for _, a := range p.Pair {
+				fmt.Fprintf(&out, "    %s [%s]  %s\n", oneLine(a.Source), oneLine(a.Desk), oneLine(a.Title))
+			}
+			if p.Evidence != nil {
+				writeEvidence(&out, p.Evidence)
 			}
 		}
 	}

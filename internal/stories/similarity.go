@@ -10,6 +10,7 @@ import (
 // Evidence is an inspectable similarity score, not a probability that the
 // reports are true or independent. Components are normalized to 0–100 before weighting.
 type Evidence struct {
+	Rejection   string   `json:"rejection,omitempty"`
 	Score       int      `json:"score"`
 	Title       int      `json:"title_similarity"`
 	Phrase      int      `json:"phrase_similarity"`
@@ -66,19 +67,21 @@ func dice(common, total int) int {
 	return (200*common + total/2) / total
 }
 
+func (e *Evidence) accepted() bool {
+	return e.Rejection == "" && (e.Score >= MinScore || e.Signature != "")
+}
+
+// A rejected pair may still have high textual similarity. Only the optional
+// review pass needs a raw score after a veto; never use it to merge groups.
 func similarity(a, b *document, window time.Duration, weights map[string]int, explain bool) Evidence {
 	var e Evidence
 	gap := a.Article.Published.Sub(b.Article.Published).Abs()
-	if gap > window || a.negative != b.negative || (a.subject != "" && b.subject != "" && a.subject != b.subject) {
+	if gap > window {
 		return e
 	}
-	// Conflicting version, model, date or quantity markers are a veto even
-	// when the rest of a recurring headline is identical.
-	if len(a.identifiers) > 0 && len(b.identifiers) > 0 {
-		n, _ := overlap(a.identifiers, b.identifiers, nil, nil)
-		if n < min(len(a.identifiers), len(b.identifiers)) {
-			return e
-		}
+	e.Rejection = conflict(a, b)
+	if !explain && e.Rejection != "" {
+		return e
 	}
 	var terms, phrases *[]string
 	if explain {
@@ -90,11 +93,14 @@ func similarity(a, b *document, window time.Duration, weights map[string]int, ex
 		e.Score = 100
 		return e
 	}
-	if common < 2 || conflictingNames(a, b, common) {
+	if common < 2 {
 		return e
 	}
 	e.Title = dice(weight, a.titleWeight+b.titleWeight)
-	if e.Title < 35 && (gap > 24*time.Hour || len(a.events) == 0 || len(b.events) == 0) {
+	if e.Rejection == "" && conflictingNames(a, b, common) {
+		e.Rejection = "different names in the same headline template"
+	}
+	if !explain && (e.Rejection != "" || e.Title < 35 && (gap > 24*time.Hour || len(a.events) == 0 || len(b.events) == 0)) {
 		return Evidence{}
 	}
 	pairs, _ := overlap(a.phrases, b.phrases, nil, phrases)
@@ -103,15 +109,16 @@ func similarity(a, b *document, window time.Duration, weights map[string]int, ex
 	if explain {
 		overlap(a.anchors, b.anchors, nil, &e.Anchors)
 	}
-	if gap <= 24*time.Hour {
+	if gap <= 24*time.Hour && e.Rejection == "" {
 		e.Signature = eventSignature(a, b, pairs)
 	}
-	if e.Signature == "" && common < 3 && (pairs == 0 || desc < 3) {
-		return Evidence{}
-	}
-	// A shared name or phrase by itself is not enough to establish an event.
-	if e.Signature == "" && common < 4 && pairs == 0 && desc < 3 {
-		return Evidence{}
+	if e.Rejection == "" && e.Signature == "" {
+		switch {
+		case e.Title < 35 && (gap > 24*time.Hour || len(a.events) == 0 || len(b.events) == 0):
+			e.Rejection = "weak title overlap"
+		case common < 3 && (pairs == 0 || desc < 3), common < 4 && pairs == 0 && desc < 3:
+			e.Rejection = "insufficient shared context"
+		}
 	}
 	e.Phrase = min(100, pairs*50)
 	e.Description = dice(desc, len(a.description)+len(b.description))
@@ -127,15 +134,34 @@ func similarity(a, b *document, window time.Duration, weights map[string]int, ex
 		total += 10
 	}
 	e.Score = (45*e.Title + 15*e.Phrase + 10*e.Name + 20*e.Description + 10*e.Time + total/2) / total
-	if e.Score >= MinScore {
+	if e.Rejection == "" && e.Score >= MinScore {
 		// Matching dates alone are not coverage, even for near-identical digests.
 		var shared []string
 		overlap(a.title, b.title, nil, &shared)
 		if !slices.ContainsFunc(shared, func(term string) bool { return !calendarTerm(term) }) {
-			return Evidence{}
+			e.Rejection = "only calendar terms in common"
 		}
 	}
+	if e.Rejection == "" && e.Signature == "" && e.Score < MinScore {
+		e.Rejection = "below score threshold"
+	}
 	return e
+}
+
+func conflict(a, b *document) string {
+	if a.negative != b.negative {
+		return "different polarity"
+	}
+	if a.subject != "" && b.subject != "" && a.subject != b.subject {
+		return "different headline actors"
+	}
+	if len(a.identifiers) > 0 && len(b.identifiers) > 0 {
+		n, _ := overlap(a.identifiers, b.identifiers, nil, nil)
+		if n < min(len(a.identifiers), len(b.identifiers)) {
+			return "conflicting dates, numbers or versions"
+		}
+	}
+	return ""
 }
 
 // A recurring template can score nearly perfectly even though the only

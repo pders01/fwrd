@@ -21,8 +21,9 @@ type Item struct {
 }
 
 type Options struct {
-	Now    time.Time
-	Window time.Duration
+	Now           time.Time
+	Window        time.Duration
+	NearMissLimit int // zero disables rejected-pair diagnostics
 }
 
 const DefaultWindow = 72 * time.Hour
@@ -43,6 +44,7 @@ type Story struct {
 type Model struct {
 	Stories         []*Story // includes singletons
 	Window          time.Duration
+	NearMisses      []NearMiss
 	byID, byArticle map[string]*Story
 }
 
@@ -91,6 +93,9 @@ func Build(items []Item, opts Options) *Model {
 		}
 		s := compose(docs, group, scores, opts.Window, weights)
 		m.add(s)
+	}
+	if opts.NearMissLimit > 0 {
+		m.findNearMisses(docs, weights, opts.NearMissLimit)
 	}
 	for _, item := range singles {
 		m.add(&Story{Headline: item, Coverage: []Item{item}, Desks: []string{item.Desk}, SourceCount: 1, FirstPublished: item.Article.Published, LastPublished: item.Article.Published})
@@ -142,7 +147,7 @@ func cluster(docs []document, window time.Duration, weights map[string]int) (gro
 		for j := 0; j < i; j++ {
 			match := similarity(&docs[i], &docs[j], window, weights, false)
 			score := match.Score
-			if score < MinScore && match.Signature == "" {
+			if !match.accepted() {
 				continue
 			}
 			scores[i][j], scores[j][i] = uint8(score), uint8(score)
