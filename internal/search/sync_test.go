@@ -72,3 +72,20 @@ func TestInterruptedScopeCannotCertifyPartialIndex(t *testing.T) {
 	require.NoError(t, err)
 	require.Zero(t, count)
 }
+
+func TestIndexMaintenance(t *testing.T) {
+	store, b, path := testBleve(t)
+	require.NoError(t, b.Close())
+	require.NoError(t, store.SaveFeed(&storage.Feed{ID: "first", Title: "testing"}))
+	status, err := Maintain(store, path, "status")
+	require.NoError(t, err)
+	require.False(t, status.Current)
+	_, err = Maintain(store, path, "verify")
+	require.Error(t, err)
+	status, err = Maintain(store, path, "rebuild")
+	require.NoError(t, err)
+	require.True(t, status.Current)
+	require.EqualValues(t, 1, status.Documents)
+	_, err = Maintain(store, path, "verify")
+	require.NoError(t, err)
+}
