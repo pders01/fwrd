@@ -223,10 +223,9 @@ func (c *Client) CallWithContext(ctx context.Context, method string, params, res
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return ctxErr
 		}
-		// Socket deadlines can fire just before the context's timer callback.
-		// Keep timeout errors stable even in that scheduling window.
-		var netErr net.Error
-		if errors.As(err, &netErr) && netErr.Timeout() {
+		// Either the socket or the server (which receives the same absolute
+		// deadline) may report failure before the local timer callback runs.
+		if err != nil {
 			if deadline, ok := ctx.Deadline(); ok && !time.Now().Before(deadline) {
 				return context.DeadlineExceeded
 			}
