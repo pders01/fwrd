@@ -224,6 +224,29 @@ merging unrelated events. The language heuristics are English-oriented.
 Different source hosts can carry the same wire report; counts do not imply
 independent confirmation. Read and starred state stay with each article.
 
+### Reviewing story matches over time
+
+```bash
+fwrd edition stories --near-misses 10 --explain
+fwrd edition stories --days 7 --near-misses 5
+fwrd edition stories --as-of 2026-01-15T08:00:00Z --days 3 --json
+```
+
+`--near-misses N` shows up to 50 rejected cross-source pairs per edition,
+ordered by raw similarity. Review includes only pairs within the time window
+with at least two shared title terms and a score of 35 or more. A high score
+can still lose to a conflicting date, actor, action or group member. The
+review list is not a count of all missed stories.
+
+Either `--days` (1–14) or `--as-of` (past RFC3339 timestamp) switches to
+**publication replay**, not saved editions. The newest cutoff defaults to
+now. Each earlier cutoff is 24 hours before the last. Replay uses up to 2,000
+dated articles at or before each cutoff and today's stored text, subscriptions
+and desk assignments. It cannot tell when a report first reached the reader.
+Overlapping editions can repeat a group; an ID fingerprints the exact set
+of articles, not an ongoing event. Replay JSON is an array, newest first,
+even for one cutoff. The ordinary preview still emits a single object.
+
 For new subscriptions, fwrd preserves both the URL entered by the user and any
 resolved plugin/fetch URL so source provenance remains inspectable. It records
 the subscription time and marks older or undated imported history read. New

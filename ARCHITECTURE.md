@@ -154,6 +154,21 @@ The preview is derived in memory; no storage or IPC schema changes are
 needed. Run `go test ./internal/stories -bench Edition400 -benchmem` to
 measure grouping independently of fetching, selection and rendering.
 
+Replay walks the existing chronological cursor once, refilling a rolling
+candidate window as each cutoff moves back. It fails explicitly at the
+50,000-record scan budget rather than silently reporting an incomplete
+edition. Near-miss review adds a separate, opt-in pass after grouping, so
+rejection explanations cannot alter membership.
+
+Run `go test ./internal/stories -run TestEvaluation -v` for pairwise precision
+and recall on synthetic headline sets in `internal/stories/testdata/`. Each
+TSV row gives an event label, source and headline. Only the evaluator sees
+the labels. It checks every pair within a file against final group membership,
+including same-subject negatives and multi-article groups. The calibration
+and regression sets exercise known failure modes; the paraphrase set includes
+harder cases that deliberately remain unresolved. These are regression
+measurements, not accuracy estimates for a reader's feeds.
+
 ### internal/audit
 Optional JSON-lines HTTP records cover inbound requests and shared-client
 outbound traffic. URL userinfo, fragments, and query data are redacted; paths
