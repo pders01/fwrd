@@ -24,7 +24,7 @@ A terminal-based RSS feed aggregator with full-text search, built with Go and Ch
 
 1. **Stop all fwrd processes**, including background services, and back up your
    configured database file and configuration before upgrading.
-2. Install the new binary, or build it with **Go 1.26.10 or newer**. Restart the
+2. Install the new binary, or build it with **Go 1.26.12 or newer**. Restart the
    server and clients together; do not mix v1 and v2 processes.
 3. **Review network exposure.** Newly installed services bind to `127.0.0.1:8080`
    with mDNS off. Existing units/plists retain their previous arguments, but an
@@ -49,7 +49,7 @@ checklist, validation results, and remaining trust assumptions.
 
 ### Using Go
 
-Requires Go 1.26.10 or newer. From a checkout of this repository:
+Requires Go 1.26.12 or newer. From a checkout of this repository:
 
 ```bash
 go build -o fwrd ./cmd/rss
@@ -271,7 +271,7 @@ Two ways to protect it:
 
 #### Configuration and outbound requests
 
-Builds require **Go 1.26.10 or newer**. Nested environment settings use
+Builds require **Go 1.26.12 or newer**. Nested environment settings use
 underscore-separated names, for example `FWRD_DATABASE_PATH`,
 `FWRD_WEB_AUTH_USERNAME`, and `FWRD_WEB_AUTH_PASSWORD`. Both authentication
 fields must be supplied together. File-relative database, index, certificate,

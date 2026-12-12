@@ -12,7 +12,7 @@ These changes are not a claim of formal verification or complete sandbox isolati
 | Silent-peer web listener starvation | Bounded concurrent TLS classification, iterative acceptance and shutdown ownership; TLS mux regression tests |
 | Ignored environment authentication | Nested environment bindings, precedence tests, partial-credential rejection; config security tests |
 | Unauthenticated service exposure | Loopback service defaults; non-loopback CLI serving requires credentials or explicit consent; CLI security tests |
-| Vulnerable HTML dependency | x/net v0.62.0 and Go 1.26.10; pinned reachable-vulnerability scanning in CI |
+| HTTP, multipart and HTML dependencies | x/net v0.64.0 and Go 1.26.12; pinned reachable-vulnerability scanning in CI |
 | Multipart resource exhaustion | Body limits and explicit parsing on every mutation route; web security regression tests |
 | Cross-scheme CSRF and external return redirects | Scheme/authority comparisons, safe return parsing and query-encoded article IDs; web security regression tests |
 | Terminal control injection | Shared terminaltext sanitizer before styling, decoded-entity handling, safe CLI/log output; sanitizer/TUI/media tests and fuzz corpus |
@@ -46,7 +46,7 @@ These changes are not a claim of formal verification or complete sandbox isolati
 
 ## Upgrade and operational notes
 
-- Build with Go 1.26.10 or newer. Rebuild/reinstall and restart serve **and**
+- Build with Go 1.26.12 or newer. Rebuild/reinstall and restart serve **and**
   clients together to activate the new operations and policies.
 - Back up the database before upgrading. Derived indexes rebuild atomically on
   first open; this can take time for large stores. Corrupt or oversized persisted
@@ -71,7 +71,7 @@ These changes are not a claim of formal verification or complete sandbox isolati
 
 ## Verification
 
-Final integration checks on macOS/arm64 with Go 1.26.10:
+Original audit checks on macOS/arm64 with Go 1.26.10 (historical results):
 
 - Full uncached `go test -race ./... -count=1`: passed.
 - `go vet ./...`: passed.

@@ -79,7 +79,7 @@ lint: $(GOLANGCI_LINT)
 
 ## security: Scan reachable dependencies for known vulnerabilities
 security:
-	@go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
+	@GOTOOLCHAIN=$$(go env GOVERSION) go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
 
 ## modernize: Apply Go-idiom upgrades (any, min/max, range-over-int, etc.) via gopls.
 ##            Requires gopls on PATH; install with: go install golang.org/x/tools/gopls@latest
