@@ -412,8 +412,8 @@ func applyHistoryCutoff(feed *storage.Feed, articles []*storage.Article, initial
 
 // RefreshAllFeeds refreshes every persisted feed in parallel and returns
 // a summary the caller can render. Listener notifications and batch
-// scope brackets fire from a single goroutine after all worker
-// goroutines complete, so listener implementations need not be safe
+// scope brackets fire from one goroutine as results arrive, so listener
+// implementations need not be safe
 // for concurrent invocation.
 func (m *Manager) RefreshAllFeeds() (RefreshSummary, error) {
 	return m.RefreshAllFeedsContext(context.Background())
@@ -443,7 +443,8 @@ func (m *Manager) RefreshAllFeedsContext(ctx context.Context) (RefreshSummary, e
 		maxConcurrent = config.DefaultMaxConcurrentRefreshes
 	}
 	feedChan := make(chan *storage.Feed, len(feeds))
-	resultChan := make(chan result, len(feeds))
+	// Apply backpressure instead of holding the whole refresh in memory.
+	resultChan := make(chan result)
 
 	var wg sync.WaitGroup
 	workers := min(maxConcurrent, len(feeds))
@@ -478,8 +479,10 @@ feedLoop:
 		}
 	}
 	close(feedChan)
-	wg.Wait()
-	close(resultChan)
+	go func() {
+		wg.Wait()
+		close(resultChan)
+	}()
 
 	m.beginBatchScopes()
 	defer m.commitBatchScopes()

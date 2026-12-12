@@ -223,101 +223,54 @@ func (b *bleveEngine) reindexAll() error {
 	if err != nil {
 		return err
 	}
-
-	logger := debuglog.WithFields(map[string]any{
-		"component": "search",
-		"operation": "reindexAll",
-		"feedCount": len(feeds),
-	})
-	logger.Infof("Starting chunked reindexing for %d feeds", len(feeds))
-
-	// Process feeds in small batches to prevent OOM
 	batch := b.idx.NewBatch()
-	batchCount := 0
-	totalProcessed := 0
-
 	for _, f := range feeds {
-		// Add feed to batch
-		_ = batch.Index(docIDForFeed(f.ID), map[string]any{
-			"type":        "feed",
-			"feed_id":     f.ID,
-			"title":       f.Title,
-			"description": f.Description,
-			"url":         f.URL,
-		})
-		batchCount++
-
-		// Process articles for this feed in chunks
-		if err := b.indexArticlesInChunks(f.ID, &batch, &batchCount); err != nil {
-			debuglog.Errorf("Error indexing articles for feed %s: %v", f.ID, err)
-			continue
-		}
-
-		// Commit batch if it's getting large
-		if batchCount >= maxBatchSize {
-			if err := b.commitBatch(batch); err != nil {
-				return err
-			}
-			totalProcessed += batchCount
-			debuglog.Infof("Processed %d documents so far", totalProcessed)
-			batch = b.idx.NewBatch()
-			batchCount = 0
-		}
-	}
-
-	// Commit any remaining documents in the final batch
-	if batchCount > 0 {
-		if err := b.commitBatch(batch); err != nil {
+		if err := b.writeDocuments(&batch, f, nil); err != nil {
 			return err
 		}
-		totalProcessed += batchCount
+		cursor := ""
+		for {
+			articles, err := b.store.GetArticlesWithCursor(f.ID, maxArticlesPerFeed, cursor)
+			if err != nil {
+				return err
+			}
+			if err := b.writeDocuments(&batch, nil, articles); err != nil {
+				return err
+			}
+			if len(articles) < maxArticlesPerFeed {
+				break
+			}
+			cursor = articles[len(articles)-1].ID
+		}
 	}
-
-	logger.Infof("Completed chunked reindexing: %d total documents processed", totalProcessed)
-	return nil
+	return b.commitBatch(batch)
 }
 
-// indexArticlesInChunks processes articles for a feed in memory-efficient chunks
-// using cursor pagination so feeds larger than maxArticlesPerFeed terminate.
-func (b *bleveEngine) indexArticlesInChunks(feedID string, batch **bleve.Batch, batchCount *int) error {
-	cursor := ""
-	for {
-		arts, err := b.store.GetArticlesWithCursor(feedID, maxArticlesPerFeed, cursor)
-		if err != nil {
-			return fmt.Errorf("failed to get articles for feed %s: %w", feedID, err)
+// The scope owns a succession of bounded batches, not one unbounded batch.
+// Both incremental updates and rebuilds use this document schema.
+func (b *bleveEngine) writeDocuments(batch **bleve.Batch, f *storage.Feed, articles []*storage.Article) error {
+	put := func(id string, doc map[string]any) error {
+		if err := (*batch).Index(id, doc); err != nil {
+			return err
 		}
-		if len(arts) == 0 {
-			break
-		}
-
-		for _, a := range arts {
-			_ = (*batch).Index(docIDForArticle(a.ID), map[string]any{
-				"type":        "article",
-				"feed_id":     feedID,
-				"article_id":  a.ID,
-				"title":       a.Title,
-				"description": a.Description,
-				"content":     a.Content,
-				"url":         a.URL,
-			})
-			(*batchCount)++
-
-			if *batchCount >= maxBatchSize {
-				if err := b.commitBatch(*batch); err != nil {
-					return err
-				}
-				debuglog.Infof("Committed batch during article processing: %d documents", *batchCount)
-				*batch = b.idx.NewBatch()
-				*batchCount = 0
+		if (*batch).Size() >= maxBatchSize {
+			if err := b.commitBatch(*batch); err != nil {
+				return err
 			}
+			*batch = b.idx.NewBatch()
 		}
-
-		if len(arts) < maxArticlesPerFeed {
-			break
-		}
-		cursor = arts[len(arts)-1].ID
+		return nil
 	}
-
+	if f != nil {
+		if err := put(docIDForFeed(f.ID), map[string]any{"type": "feed", "feed_id": f.ID, "title": f.Title, "description": f.Description, "url": f.URL}); err != nil {
+			return err
+		}
+	}
+	for _, a := range articles {
+		if err := put(docIDForArticle(a.ID), map[string]any{"type": "article", "feed_id": a.FeedID, "article_id": a.ID, "title": a.Title, "description": a.Description, "content": a.Content, "url": a.URL}); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -464,63 +417,20 @@ func (b *bleveEngine) OnDataUpdated(feed *storage.Feed, articles []*storage.Arti
 	if b.closed {
 		return
 	}
-	var batch *bleve.Batch
-	if b.pending != nil {
-		batch = b.pending
-	} else {
+	batch := b.pending
+	if batch == nil {
 		batch = b.idx.NewBatch()
 	}
-
-	batchCount := batch.Size()
-
-	// Index the feed if provided
-	if feed != nil {
-		_ = batch.Index(docIDForFeed(feed.ID), map[string]any{
-			"type":        "feed",
-			"feed_id":     feed.ID,
-			"title":       feed.Title,
-			"description": feed.Description,
-			"url":         feed.URL,
-		})
-		batchCount++
+	if err := b.writeDocuments(&batch, feed, articles); err != nil {
+		debuglog.Errorf("index documents: %v", err)
+		return
 	}
-
-	// Process articles in chunks to prevent OOM for large article collections
-	if len(articles) > maxBatchSize {
-		debuglog.Infof("Processing %d articles in chunks to prevent OOM", len(articles))
+	if b.pending != nil {
+		b.pending = batch
+		return
 	}
-
-	for _, a := range articles {
-		_ = batch.Index(docIDForArticle(a.ID), map[string]any{
-			"type":        "article",
-			"feed_id":     a.FeedID,
-			"article_id":  a.ID,
-			"title":       a.Title,
-			"description": a.Description,
-			"content":     a.Content,
-			"url":         a.URL,
-		})
-		batchCount++
-
-		// If not using batch mode and batch is getting large, commit it.
-		// Always reset to a fresh batch after commit so the post-loop
-		// final-flush path (below) is the single source of truth for
-		// flushing leftovers — never a re-commit of an already-flushed
-		// batch.
-		if b.pending == nil && batchCount >= maxBatchSize {
-			if err := b.commitBatch(batch); err != nil {
-				debuglog.Errorf("Error committing chunked batch in OnDataUpdated: %v", err)
-			}
-			batch = b.idx.NewBatch()
-			batchCount = 0
-		}
-	}
-
-	// Commit the final batch if not using batch mode
-	if b.pending == nil && batchCount > 0 {
-		if err := b.commitBatch(batch); err != nil {
-			debuglog.Errorf("Error committing final batch in OnDataUpdated: %v", err)
-		}
+	if err := b.commitBatch(batch); err != nil {
+		debuglog.Errorf("index documents: %v", err)
 	}
 }
 

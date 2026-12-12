@@ -156,3 +156,16 @@ func TestBleveEngineOnFeedDeleted_RemovesAllArticles(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 0, len(post), "expected zero hits after deletion, got %d", len(post))
 }
+
+func TestBulkIndexFlushesBeforeScopeEnds(t *testing.T) {
+	_, b, _ := testBleve(t)
+	b.BeginBatch()
+	defer b.CommitBatch()
+	for i := range 1000 {
+		b.OnDataUpdated(&storage.Feed{ID: fmt.Sprint(i)}, nil)
+		require.Less(t, b.pending.Size(), maxBatchSize)
+	}
+	n, err := b.DocCount()
+	require.NoError(t, err)
+	require.Equal(t, 1000, n)
+}
