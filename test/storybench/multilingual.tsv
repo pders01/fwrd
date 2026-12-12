@@ -1,0 +1,41 @@
+# event	source	title
+election	A	Lea Moreau wins the mayoral election in Lyon
+election	B	Lea Moreau élue maire de Lyon
+election	C	Lea Moreau gewinnt Bürgermeisterwahl in Lyon
+challenge	D	Lea Moreau conteste le résultat des municipales à Lyon
+factory	A	Voltana will build its first battery plant in Bremen
+factory	B	Voltana baut erste Batteriefabrik in Bremen
+factory	C	Voltana elige Bremen para su primera fábrica de baterías
+closure	D	Voltana schließt Batteriefabrik in Bremen
+quake	A	Magnitude 6.2 earthquake shakes southern Chile
+quake	B	Un sismo de magnitud 6.2 sacude el sur de Chile
+quake	C	Erdbeben der Stärke 6.2 im Süden Chiles
+other	D	Magnitude 6.2 earthquake shakes southern Peru
+outage	A	CloudBee outage disrupts card payments across Europe
+outage	B	Une panne de CloudBee perturbe les paiements par carte en Europe
+outage	C	Kartenzahlungen in Europa wegen CloudBee-Ausfall gestört
+recovery	D	Card payments resume in Europe after CloudBee outage
+deal	A	Northstar buys Dublin software firm Lumen
+deal	B	Northstar übernimmt Dubliner Softwarefirma Lumen
+deal	C	La société de logiciels Lumen, basée à Dublin, rachetée par Northstar
+reverse	D	Lumen buys Dublin software firm Northstar
+bridge	A	Milan opens new footbridge over the canal
+bridge	B	Inauguration à Milan d'une nouvelle passerelle sur le canal
+bridge	C	Milán inaugura un puente peatonal sobre el canal
+delay	D	Milan delays opening of new canal footbridge
+flight	A	Storm forces cancellation of 80 flights in Lisbon
+flight	B	Sturm in Lissabon: 80 Flüge fallen aus
+flight	C	La tormenta obliga a cancelar 80 vuelos en Lisboa
+later	D	Storm forces cancellation of 120 flights in Lisbon
+book	A	Poet Sofia Ramos awarded the Sol literary prize
+book	B	La poeta Sofia Ramos gana el premio literario Sol
+book	C	La poétesse Sofia Ramos récompensée par le prix littéraire Sol
+other-poet	D	La poeta Elena Lopez gana el premio literario Sol
+food	A	Health officials recall frozen berries over contamination fears
+food	B	Rappel de fruits rouges surgelés pour risque de contamination
+food	C	Gesundheitsbehörde ruft tiefgekühlte Beeren wegen möglicher Verunreinigung zurück
+fish	D	Health officials recall frozen fish over contamination fears
+resign	A	Finland's finance minister resigns after budget dispute
+resign	B	Finnischer Finanzminister tritt nach Haushaltsstreit zurück
+resign	C	Le ministre finlandais des Finances démissionne après un conflit budgétaire
+question	D	Wird der finnische Finanzminister nach dem Haushaltsstreit zurücktreten?

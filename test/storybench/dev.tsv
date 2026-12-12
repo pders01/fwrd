@@ -1,0 +1,34 @@
+# event	source	title
+exit	A	Nora Keller resigns as Berlin transport minister
+exit	B	Berlins Verkehrssenatorin Nora Keller tritt zurück
+exit	C	Démission de Nora Keller, ministre des Transports à Berlin
+denial	D	Nora Keller dementiert Rücktritt als Berliner Verkehrssenatorin
+airport	A	Heavy snow closes Salzburg airport
+airport	B	Flughafen Salzburg wegen starken Schneefalls geschlossen
+airport	C	La neige entraîne la fermeture de l'aéroport de Salzbourg
+reopen	D	Salzburg airport reopens after heavy snow
+space	A	Vega probe sends back first images of Europa
+space	B	Erste Aufnahmen vom Jupitermond Europa durch Raumsonde Vega
+space	C	La sonde Vega transmet ses premières images d'Europe
+launch	D	La sonde Vega décolle vers Europe
+court	A	Court rejects plans for Oslo port expansion
+court	B	Gericht lehnt Ausbau des Hafens von Oslo ab
+court	C	La justice refuse l'agrandissement du port d'Oslo
+approve	D	Gericht genehmigt Ausbau des Hafens von Oslo
+bank	A	Danish central bank raises rates by 25 basis points
+bank	B	Dänemarks Zentralbank erhöht Leitzins um 25 Basispunkte
+bank	C	La banque centrale danoise relève ses taux de 25 points de base
+cut	D	Danish central bank cuts rates by 25 basis points
+other	E	Dänemarks Zentralbank erhöht Leitzins um 50 Basispunkte
+painter	A	Swiss painter Luca Fontana dies at 83
+painter	B	Schweizer Maler Luca Fontana mit 83 Jahren gestorben
+painter	C	Le peintre suisse Luca Fontana est mort à 83 ans
+exhibit	D	Retrospektive des Schweizer Malers Luca Fontana in Basel
+release	A	Orchid 4.1 ships with a faster search engine
+release	B	Orchid 4.1 bringt eine schnellere Suche
+release	C	Orchid 4.1 estrena un buscador más rápido
+other-version	D	Orchid 4.2 ships with a faster search engine
+union	A	Bus drivers in Madrid end their strike
+union	B	Los conductores de autobús de Madrid ponen fin a la huelga
+union	C	Fin de la grève des chauffeurs de bus à Madrid
+start	D	Los conductores de autobús de Madrid inician una huelga
