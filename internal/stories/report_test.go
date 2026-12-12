@@ -34,7 +34,7 @@ func TestReport(t *testing.T) {
 				require.Equal(t, explain, bytes.Contains(out.Bytes(), []byte("Event signature: shared event and name phrase")))
 				continue
 			}
-			var r report
+			var r Report
 			require.NoError(t, json.Unmarshal(out.Bytes(), &r))
 			require.Equal(t, 3, r.Articles)
 			require.Equal(t, 2, r.Grouped)

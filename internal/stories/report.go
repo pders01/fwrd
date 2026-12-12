@@ -10,9 +10,16 @@ import (
 	"github.com/pders01/fwrd/internal/terminaltext"
 )
 
-// Project onto an explicit allowlist. Article IDs can contain URLs; bodies,
+// Replay identifies a reconstruction, not an archived snapshot.
+type Replay struct {
+	AsOf       time.Time `json:"as_of"`
+	Candidates int       `json:"candidates"`
+}
+
+// Report uses an explicit allowlist. Article IDs can contain URLs; bodies,
 // descriptions, links and reader state do not belong in diagnostic output.
-type report struct {
+type Report struct {
+	*Replay
 	Window     string        `json:"window"`
 	Threshold  int           `json:"threshold"`
 	Articles   int           `json:"articles"`
@@ -53,8 +60,9 @@ func reportArticle(item Item) articleReport {
 	return articleReport{Title: item.Article.Title, Source: item.Source, Desk: item.Desk, Published: item.Article.Published}
 }
 
-func makeReport(m *Model, explain bool) report {
-	r := report{Window: m.Window.String(), Threshold: MinScore, Distinct: len(m.Stories), Groups: []groupReport{}}
+// NewReport projects a model onto diagnostic data without retaining article bodies.
+func NewReport(m *Model, explain bool) Report {
+	r := Report{Window: m.Window.String(), Threshold: MinScore, Distinct: len(m.Stories), Groups: []groupReport{}}
 	for _, s := range m.Stories {
 		r.Articles += len(s.Coverage)
 		if len(s.Coverage) == 1 {
@@ -93,13 +101,20 @@ func makeReport(m *Model, explain bool) report {
 // WriteReport lists only multi-source groups; standalone articles count
 // towards the summary but never crowd out the coverage under review.
 func WriteReport(w io.Writer, m *Model, asJSON, explain bool) error {
-	r := makeReport(m, explain)
+	r := NewReport(m, explain)
 	if asJSON {
 		enc := json.NewEncoder(w)
 		enc.SetIndent("", "  ")
 		return enc.Encode(r)
 	}
+	return r.WriteText(w, explain)
+}
+
+func (r *Report) WriteText(w io.Writer, explain bool) error {
 	var out strings.Builder
+	if r.Replay != nil {
+		fmt.Fprintf(&out, "\nPublication replay: %s · %d candidates\n", r.AsOf.Format(time.RFC3339Nano), r.Candidates)
+	}
 	fmt.Fprintf(&out, "Story preview: %d articles · %d distinct stories · %.1f%% fewer headlines\n", r.Articles, r.Distinct, r.Reduction)
 	fmt.Fprintf(&out, "Multi-source groups: %d · grouped articles: %d · %d standalone\n", len(r.Groups), r.Grouped, r.Standalone)
 	if explain {

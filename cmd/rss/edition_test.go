@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"path/filepath"
 	"testing"
 	"time"
@@ -45,6 +46,27 @@ func TestEditionStoriesCommand(t *testing.T) {
 	require.Contains(t, out, "2 standalone")
 	_, err = run("--window=0")
 	require.ErrorContains(t, err, "--window must be positive")
+	for _, flag := range []string{"--days=0", "--days=15", "--near-misses=-1", "--near-misses=51", "--as-of=tomorrow", "--as-of=9999-12-01T00:00:00Z"} {
+		_, err = run(flag)
+		require.Error(t, err, flag)
+	}
+	out, err = run("--days=2", "--as-of", now.Add(-time.Hour).Format(time.RFC3339Nano), "--near-misses=1", "--json")
+	require.NoError(t, err)
+	var reports []struct {
+		AsOf       time.Time `json:"as_of"`
+		Candidates int
+		Grouped    int `json:"grouped_articles"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(out), &reports))
+	require.Len(t, reports, 2)
+	require.Equal(t, 2, reports[0].Candidates)
+	require.Equal(t, 2, reports[0].Grouped)
+	require.Equal(t, 0, reports[1].Candidates)
+	require.Equal(t, now.Add(-25*time.Hour), reports[1].AsOf)
+	out, err = run("--as-of", now.Add(-90*time.Minute).Format(time.RFC3339Nano))
+	require.NoError(t, err)
+	require.Contains(t, out, "Publication replay:")
+	require.Contains(t, out, "1 standalone")
 	_, err = run("unexpected")
 	require.Error(t, err)
 	store, err = storage.NewLocalStoreWithTimeout(dbPath, time.Second)

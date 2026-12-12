@@ -41,7 +41,8 @@ func reportEditionDiagnostics(cmd *cobra.Command, _ []string) error {
 func newStoriesCommand() *cobra.Command {
 	var asJSON, explain bool
 	var window time.Duration
-	var nearMisses int
+	var nearMisses, days int
+	var asOf string
 	cmd := &cobra.Command{
 		Use:   "stories",
 		Short: "Inspect experimental cross-source story groups without changing the edition",
@@ -53,6 +54,20 @@ func newStoriesCommand() *cobra.Command {
 			if window <= 0 {
 				return fmt.Errorf("--window must be positive")
 			}
+			if days < 1 || days > 14 {
+				return fmt.Errorf("--days must be between 1 and 14")
+			}
+			if cmd.Flags().Changed("as-of") || cmd.Flags().Changed("days") {
+				cutoff := time.Now()
+				if cmd.Flags().Changed("as-of") {
+					parsed, err := time.Parse(time.RFC3339, asOf)
+					if err != nil || parsed.After(cutoff) || !parsed.Add(-time.Duration(days-1)*24*time.Hour).After(time.Time{}) {
+						return fmt.Errorf("--as-of must be a past RFC3339 timestamp")
+					}
+					cutoff = parsed
+				}
+				return runReplay(cmd, stories.Options{Now: cutoff.UTC(), Window: window, NearMissLimit: nearMisses}, days, asJSON, explain)
+			}
 			return withEdition(func(e *editorial.Edition, feeds []*storage.Feed, opts editorial.Options) error {
 				model := e.ClusterStories(feeds, stories.Options{Now: opts.Now, Window: window, NearMissLimit: nearMisses})
 				return stories.WriteReport(cmd.OutOrStdout(), model, asJSON, explain)
@@ -61,6 +76,8 @@ func newStoriesCommand() *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "emit machine-readable JSON")
 	cmd.Flags().BoolVar(&explain, "explain", false, "show why articles matched the representative headline")
+	cmd.Flags().StringVar(&asOf, "as-of", "", "reconstruct by publication time at this RFC3339 cutoff")
+	cmd.Flags().IntVar(&days, "days", 1, "reconstruct 1–14 daily editions ending at --as-of (default now)")
 	cmd.Flags().IntVar(&nearMisses, "near-misses", 0, "show up to N similar but ungrouped pairs (0–50)")
 	cmd.Flags().DurationVar(&window, "window", stories.DefaultWindow, "maximum time between any two articles in a story")
 	return cmd
