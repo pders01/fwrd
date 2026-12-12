@@ -90,13 +90,9 @@ func (f *Fetcher) FetchContext(ctx context.Context, feed *storage.Feed) (*http.R
 }
 
 func (f *Fetcher) UpdateFeedMetadata(feed *storage.Feed, resp *http.Response) {
-	if etag := resp.Header.Get("ETag"); etag != "" {
-		feed.ETag = etag
-	}
-
-	if lastMod := resp.Header.Get("Last-Modified"); lastMod != "" {
-		feed.LastModified = lastMod
-	}
+	// A new representation replaces both validators, even when omitted.
+	feed.ETag = resp.Header.Get("ETag")
+	feed.LastModified = resp.Header.Get("Last-Modified")
 
 	feed.LastFetched = time.Now()
 }

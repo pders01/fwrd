@@ -65,7 +65,7 @@ func NewManager(store *storage.Store, cfg *config.Config) *Manager {
 	return manager
 }
 
-// SetForceRefresh configures the manager to ignore ETag/Last-Modified headers
+// SetForceRefresh bypasses both the refresh interval and HTTP validators.
 func (m *Manager) SetForceRefresh(force bool) {
 	m.forceRefresh = force
 	if m.fetcher != nil {
@@ -316,7 +316,7 @@ func (m *Manager) refreshFeedByIDContext(ctx context.Context, feedID string, not
 	}
 	previous := *feed
 
-	if time.Since(feed.LastFetched) < m.config.Feed.RefreshInterval {
+	if !m.forceRefresh && time.Since(feed.LastFetched) < m.config.Feed.RefreshInterval {
 		return feed, storage.FeedCommitResult{}, nil
 	}
 
@@ -363,7 +363,7 @@ func (m *Manager) refreshFeedByIDContext(ctx context.Context, feedID string, not
 	// Validators, fetch timestamps, content and current reader state commit
 	// together. A rejected article must not make subsequent fetches return 304
 	// for content that was never persisted.
-	applyOnboardingState(feed, articles)
+	applyHistoryCutoff(feed, articles, false)
 	result, err := m.store.CommitFeedCounted(feed, articles, false)
 	if err != nil {
 		// Never persist tentative identity, validators or fetch timestamps when
@@ -388,6 +388,12 @@ func (m *Manager) refreshFeedByIDContext(ctx context.Context, feedID string, not
 // intentionally preserves the old behavior; no existing database is migrated
 // or reset implicitly.
 func applyOnboardingState(feed *storage.Feed, articles []*storage.Article) {
+	applyHistoryCutoff(feed, articles, true)
+}
+
+// Undated items are history only in the initial snapshot. On later refreshes
+// the transactional merge preserves existing flags; unseen items start unread.
+func applyHistoryCutoff(feed *storage.Feed, articles []*storage.Article, initial bool) {
 	if feed == nil || feed.SubscribedAt.IsZero() {
 		return
 	}
@@ -395,7 +401,10 @@ func applyOnboardingState(feed *storage.Feed, articles []*storage.Article) {
 		if article == nil {
 			continue
 		}
-		if article.Published.IsZero() || !article.Published.After(feed.SubscribedAt) {
+		if article.Published.IsZero() && !initial {
+			continue
+		}
+		if !article.Published.After(feed.SubscribedAt) {
 			article.Read = true
 		}
 	}

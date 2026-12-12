@@ -201,7 +201,7 @@ fwrd edition diagnostics --json
 
 For new subscriptions, fwrd preserves both the URL entered by the user and any
 resolved plugin/fetch URL so source provenance remains inspectable. It records
-the subscription time and marks older or undated imported history read; this
+the subscription time and marks older or undated imported history read. New undated items first seen on a later refresh start unread. This
 onboarding rule is not retroactively applied to existing feeds, and refreshes
 preserve existing read/star state. Re-adding an existing subscription is
 idempotent. Feed validators, fetch timestamps and article content commit in
@@ -651,7 +651,7 @@ can supply one through `http.get` headers.
 
 - Feed fetches send the configured User-Agent and conditional ETag/Last-Modified
   headers, and handle 304 Not Modified responses.
-- Refreshes check each feed's `refresh_interval`; bulk refresh concurrency is
+- Refreshes check each feed's `refresh_interval` unless `--force` bypasses both the interval and HTTP validators. Bulk refresh concurrency is
   bounded by `max_concurrent_refreshes`.
 - There is **no per-host rate limiter or automatic Retry-After backoff**. A
   helper parses numeric Retry-After values, but fetching does not schedule

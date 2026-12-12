@@ -136,7 +136,7 @@ func init() {
 
 	// TUI-specific flags
 	rootCmd.Flags().BoolVarP(&quiet, "quiet", "q", false, "skip startup banner")
-	rootCmd.Flags().BoolVar(&forceRefresh, "force", false, "ignore ETag/Last-Modified headers on refresh")
+	rootCmd.Flags().BoolVar(&forceRefresh, "force", false, "bypass refresh interval and HTTP validators on refresh")
 	rootCmd.Flags().BoolVar(&forceRefresh, "force-refresh", false, "deprecated alias for --force")
 	_ = rootCmd.Flags().MarkDeprecated("force-refresh", "use --force")
 
@@ -400,7 +400,7 @@ func init() {
 
 	// Add force flag to refresh command (with a deprecated alias matching
 	// the root TUI flag, so the same name works in both contexts).
-	feedRefreshCmd.Flags().BoolVar(&forceRefresh, "force", false, "ignore ETag/Last-Modified headers")
+	feedRefreshCmd.Flags().BoolVar(&forceRefresh, "force", false, "bypass refresh interval and HTTP validators")
 	feedRefreshCmd.Flags().BoolVar(&forceRefresh, "force-refresh", false, "deprecated alias for --force")
 	_ = feedRefreshCmd.Flags().MarkDeprecated("force-refresh", "use --force")
 }
@@ -1493,7 +1493,7 @@ func listPlugins(_ *cobra.Command, _ []string) {
 func refreshFeeds(cmd *cobra.Command, _ []string) {
 	if err := withSession(true, func(sess *control.Session) error {
 		if forceRefresh {
-			fmt.Println("Force refresh enabled - ignoring ETag/Last-Modified headers")
+			fmt.Println("Force refresh enabled - bypassing refresh interval and HTTP validators")
 		}
 
 		fmt.Println("Refreshing all feeds...")
