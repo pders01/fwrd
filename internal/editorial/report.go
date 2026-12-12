@@ -6,6 +6,8 @@ import (
 	"io"
 	"text/tabwriter"
 	"time"
+
+	"github.com/pders01/fwrd/internal/terminaltext"
 )
 
 // DefaultCandidateLimit is the wider article window callers should load
@@ -114,7 +116,7 @@ func WriteDiagnostics(w io.Writer, edition *Edition, options *Options, jsonOutpu
 		}
 	} else if _, err := fmt.Fprintf(w,
 		"Lead: %s [score=%d recency=%d topic=%d/%d sources desk=%d/%d sources starred=%d]\n",
-		report.Lead.Title, report.Lead.Total, report.Lead.RecencyPoints,
+		terminaltext.Safe(report.Lead.Title), report.Lead.Total, report.Lead.RecencyPoints,
 		report.Lead.TopicSourcePoints, report.Lead.TopicSources,
 		report.Lead.DeskSourcePoints, report.Lead.DeskSources, report.Lead.StarredPoints); err != nil {
 		return err
@@ -133,7 +135,7 @@ func WriteDiagnostics(w io.Writer, edition *Edition, options *Options, jsonOutpu
 		return err
 	}
 	for _, source := range report.Sources {
-		if _, err := fmt.Fprintf(tw, "%s\t%d\t%.1f%%\n", source.Label, source.Count, 100*source.Share); err != nil {
+		if _, err := fmt.Fprintf(tw, "%s\t%d\t%.1f%%\n", terminaltext.Safe(source.Label), source.Count, 100*source.Share); err != nil {
 			return err
 		}
 	}
@@ -141,7 +143,7 @@ func WriteDiagnostics(w io.Writer, edition *Edition, options *Options, jsonOutpu
 		return err
 	}
 	for _, topic := range report.Topics {
-		if _, err := fmt.Fprintf(tw, "%s\t%s\t%d\t%d\n", topic.Label, topic.DeskID, topic.Articles, topic.SourceCount); err != nil {
+		if _, err := fmt.Fprintf(tw, "%s\t%s\t%d\t%d\n", terminaltext.Safe(topic.Label), topic.DeskID, topic.Articles, topic.SourceCount); err != nil {
 			return err
 		}
 	}

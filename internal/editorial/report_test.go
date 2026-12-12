@@ -51,3 +51,14 @@ func TestWriteDiagnosticsTextAndJSON(t *testing.T) {
 		t.Fatalf("JSON lead lacks support explanation: %+v", report.Lead)
 	}
 }
+
+func TestDiagnosticsStripsTerminalControls(t *testing.T) {
+	ed := Build([]*storage.Article{article("a", "f", "unsafe\x1b[31mtitle", time.Now())}, nil, nil)
+	var text bytes.Buffer
+	if err := WriteDiagnostics(&text, ed, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	if strings.ContainsRune(text.String(), '\x1b') || !strings.Contains(text.String(), "unsafetitle") {
+		t.Fatalf("output: %q", text.String())
+	}
+}

@@ -18,6 +18,8 @@ func TestDetectMediaType(t *testing.T) {
 		url      string
 		expected Type
 	}{
+		{name: "signed URL", url: "https://cdn.test/music.mp3?sig=foo.bar#pic.png", expected: TypeAudio},
+		{name: "ignore query path", url: "https://cdn.test/home?next=/video/file.mp4", expected: TypeUnknown},
 		// Video tests
 		{name: "MP4 video", url: "http://example.com/video.mp4", expected: TypeVideo},
 		{name: "WebM video", url: "http://example.com/video.webm", expected: TypeVideo},

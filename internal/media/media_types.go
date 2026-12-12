@@ -42,6 +42,9 @@ func NewTypeDetector() (*TypeDetector, error) {
 }
 
 func (d *TypeDetector) DetectType(url string) Type {
+	if i := strings.IndexAny(url, "?#"); i >= 0 {
+		url = url[:i]
+	}
 	lower := strings.ToLower(url)
 	isURL := strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://")
 
@@ -49,12 +52,6 @@ func (d *TypeDetector) DetectType(url string) Type {
 	var ext string
 	if idx := strings.LastIndex(lower, "."); idx != -1 {
 		ext = lower[idx+1:] // Get extension without the dot
-		if qIdx := strings.Index(ext, "?"); qIdx != -1 {
-			ext = ext[:qIdx]
-		}
-		if aIdx := strings.Index(ext, "#"); aIdx != -1 {
-			ext = ext[:aIdx]
-		}
 	}
 
 	// Check file extensions
