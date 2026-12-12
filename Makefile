@@ -1,4 +1,4 @@
-.PHONY: build test test-unit test-integration clean run install-caddy tools lint security modernize coverage help release release-snapshot
+.PHONY: build test test-unit test-integration clean run tools lint security modernize coverage help release release-snapshot
 
 # Variables
 BINARY_NAME=fwrd
@@ -39,8 +39,8 @@ test-unit:
 	@echo "Running unit tests..."
 	@go test -v ./cmd/... ./internal/...
 
-## test-integration: Run integration tests (requires Caddy)
-test-integration: check-caddy
+## test-integration: Run self-contained integration tests
+test-integration:
 	@echo "Running integration tests..."
 	@cd test/integration && go test -v -timeout 30s
 
@@ -115,40 +115,6 @@ deps:
 	@go mod download
 	@go mod tidy
 	@echo "Dependencies updated"
-
-## check-caddy: Check if Caddy is installed
-check-caddy:
-	@command -v caddy > /dev/null || (echo "Error: Caddy is not installed. Please install Caddy for integration tests." && exit 1)
-
-## install-caddy: Install Caddy (macOS with Homebrew)
-install-caddy:
-	@echo "Installing Caddy..."
-	@if [ "$$(uname)" = "Darwin" ]; then \
-		if command -v brew > /dev/null; then \
-			brew install caddy; \
-		else \
-			echo "Homebrew not found. Please install Caddy manually."; \
-			echo "Visit: https://caddyserver.com/docs/install"; \
-			exit 1; \
-		fi \
-	else \
-		echo "Please install Caddy manually for your platform."; \
-		echo "Visit: https://caddyserver.com/docs/install"; \
-		exit 1; \
-	fi
-
-## start-test-server: Start Caddy test server
-start-test-server: check-caddy
-	@echo "Starting Caddy test server..."
-	@cd test/fixtures && caddy run --config Caddyfile &
-	@echo "Test server started on http://localhost:8080"
-	@echo "Run 'make stop-test-server' to stop"
-
-## stop-test-server: Stop Caddy test server
-stop-test-server:
-	@echo "Stopping Caddy test server..."
-	@pkill -f "caddy run" || true
-	@echo "Test server stopped"
 
 ## dev: Run fwrd in development mode with auto-rebuild
 dev:

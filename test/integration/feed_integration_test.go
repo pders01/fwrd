@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/pders01/fwrd/internal/config"
@@ -33,16 +34,6 @@ func TestMain(m *testing.M) {
 	mux.HandleFunc("/feed.atom", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/atom+xml")
 		_, _ = w.Write(atom)
-	})
-	mux.HandleFunc("/cached-feed.rss", func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("If-None-Match") != "" {
-			w.WriteHeader(http.StatusNotModified)
-			return
-		}
-		w.Header().Set("Content-Type", "application/rss+xml")
-		w.Header().Set("ETag", `"test-etag-123"`)
-		w.Header().Set("Last-Modified", "Wed, 01 Jan 2025 00:00:00 GMT")
-		_, _ = w.Write(rss)
 	})
 	mux.HandleFunc("/rate-limited.rss", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Retry-After", "60")
@@ -72,6 +63,7 @@ func setupTestEnvironment(t *testing.T) (*storage.Store, *feed.Manager, func()) 
 	}
 
 	cfg := config.TestConfig()
+	cfg.Feed.RefreshInterval = 0
 	manager := feed.NewManager(store, cfg)
 	// Enable permissive validation for testing with localhost URLs
 	manager.SetPermissiveValidation(true)
@@ -142,28 +134,42 @@ func TestIntegration_FetchAtomFeed(t *testing.T) {
 }
 
 func TestIntegration_CachingHeaders(t *testing.T) {
-	_, manager, cleanup := setupTestEnvironment(t)
+	store, manager, cleanup := setupTestEnvironment(t)
 	defer cleanup()
-
-	// First fetch - should get content with ETag
-	feedURL := integrationURL("/cached-feed.rss")
-	feed1, err := manager.AddFeed(feedURL)
+	const etag = `"test-etag-123"`
+	const modified = "Wed, 01 Jan 2025 00:00:00 GMT"
+	rss, err := os.ReadFile("../fixtures/sample-rss.xml")
 	if err != nil {
-		t.Fatalf("Failed to add cached feed: %v", err)
+		t.Fatal(err)
 	}
-
-	if feed1.ETag != "\"test-etag-123\"" {
-		t.Errorf("Expected ETag \"test-etag-123\", got %s", feed1.ETag)
-	}
-
-	if feed1.LastModified == "" {
-		t.Errorf("Expected Last-Modified header to be set, but it was empty")
-	}
-
-	// Second fetch - should get 304 Not Modified
-	err = manager.RefreshFeed(feed1.ID)
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if requests.Add(1) == 1 {
+			w.Header().Set("ETag", etag)
+			w.Header().Set("Last-Modified", modified)
+			_, _ = w.Write(rss)
+			return
+		}
+		if r.Header.Get("If-None-Match") != etag || r.Header.Get("If-Modified-Since") != modified {
+			t.Error("missing or wrong conditional headers")
+		}
+		w.WriteHeader(http.StatusNotModified)
+	}))
+	defer server.Close()
+	f, err := manager.AddFeed(server.URL)
 	if err != nil {
-		t.Errorf("Refresh should handle 304 response: %v", err)
+		t.Fatal(err)
+	}
+	if err = manager.RefreshFeed(f.ID); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := store.GetFeed(f.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	articles, err := store.GetArticles(f.ID, 10)
+	if err != nil || len(articles) != 3 || requests.Load() != 2 || saved.ETag != etag || saved.LastModified != modified {
+		t.Fatalf("requests=%d, articles=%d, feed=%+v, err=%v", requests.Load(), len(articles), saved, err)
 	}
 }
 

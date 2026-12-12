@@ -685,7 +685,7 @@ make test
 # Run unit tests only
 make test-unit
 
-# Run integration tests (requires Caddy)
+# Run integration tests
 make test-integration
 
 # Generate coverage report
@@ -703,7 +703,7 @@ make security
 
 ### Integration testing
 
-Integration tests use a local Caddy server to serve fixtures. The test suite starts Caddy automatically and waits for readiness. To run locally (requires Caddy installed):
+Integration tests serve local fixtures with Go's `httptest`. No external server is required:
 
 ```bash
 make test-integration
