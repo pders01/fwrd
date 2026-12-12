@@ -104,6 +104,18 @@ func buildEditorial(articles []*storage.Article, feeds []*storage.Feed) *editori
 	return editorial.Build(articles, feeds, &opts)
 }
 
+// Rankings age even in a quiet database. Expire sooner when a future
+// publication is about to become eligible.
+func nextEditionChange(now time.Time, articles []*storage.Article) time.Time {
+	expiry := now.Add(time.Minute)
+	for _, a := range articles {
+		if a.Published.After(now) && a.Published.Before(expiry) {
+			expiry = a.Published
+		}
+	}
+	return expiry
+}
+
 // editorialView returns the stable-desk edition, cached against WriteGen just
 // like the compatibility topic model. It loads a wider candidate window so
 // composition can apply source caps before selecting the final 400 stories.
@@ -112,7 +124,8 @@ func (s *Server) editorialView() (edition *editorial.Edition, names map[string]s
 
 	s.frontMu.Lock()
 	defer s.frontMu.Unlock()
-	if s.editionValid && s.editionGen == gen {
+	now := time.Now()
+	if s.editionValid && s.editionGen == gen && now.Before(s.editionExpires) {
 		return s.editionModel, s.editionNames
 	}
 	articles, err := s.store.GetArticles("", frontCandidates)
@@ -134,22 +147,20 @@ func (s *Server) editorialView() (edition *editorial.Edition, names map[string]s
 		names[feed.ID] = feedLabel(feed)
 	}
 	edition = buildEditorial(articles, feeds)
+	s.editionExpires = nextEditionChange(now, articles)
 	s.editionModel, s.editionNames, s.editionGen, s.editionValid = edition, names, gen, true
 	return edition, names
 }
 
 // frontView returns the front-page topic model and feed-name map, rebuilding
-// them only when the store has changed since the last build. Topic clustering
-// over the corpus plus an all-feeds decode is ~40ms on a large database; both
-// are pure functions of data that only changes on a write, so memoizing them
-// against store.WriteGen() makes repeat page loads effectively free while
-// staying current after any refresh, add, delete, or read/star toggle.
+// on changes to storage or the next time-dependent ranking boundary.
 func (s *Server) frontView() (model *topics.Model, names map[string]string) {
 	gen := s.store.WriteGen()
 
 	s.frontMu.Lock()
 	defer s.frontMu.Unlock()
-	if s.frontValid && s.frontGen == gen {
+	now := time.Now()
+	if s.frontValid && s.frontGen == gen && now.Before(s.frontExpires) {
 		return s.frontModel, s.frontNames
 	}
 
@@ -164,6 +175,7 @@ func (s *Server) frontView() (model *topics.Model, names map[string]string) {
 	}
 
 	model = topics.Build(arts, topicOptions())
+	s.frontExpires = nextEditionChange(now, arts)
 	names = s.buildFeedNames()
 
 	s.frontModel, s.frontNames, s.frontGen, s.frontValid = model, names, gen, true

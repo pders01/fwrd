@@ -74,11 +74,13 @@ type Server struct {
 
 	// The compatibility topic model and stable-desk edition are pure functions
 	// of stored data. Both caches rebuild only when Store.WriteGen advances.
-	frontMu    sync.Mutex
-	frontGen   uint64
-	frontValid bool
-	frontModel *topics.Model
-	frontNames map[string]string
+	frontMu        sync.Mutex
+	frontGen       uint64
+	frontExpires   time.Time
+	editionExpires time.Time
+	frontValid     bool
+	frontModel     *topics.Model
+	frontNames     map[string]string
 
 	editionGen   uint64
 	editionValid bool

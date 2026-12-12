@@ -60,3 +60,21 @@ func TestFrontView_CachesUntilStoreChanges(t *testing.T) {
 		t.Fatalf("expected cached model after rebuild, got another rebuild")
 	}
 }
+
+func TestEditorialCacheAgesWithoutStoreChanges(t *testing.T) {
+	s, store := newTestServer(t)
+	seed(t, store)
+	first, _ := s.editorialView()
+	topics, _ := s.frontView()
+	now := time.Now()
+	soon := now.Add(10 * time.Second)
+	if nextEditionChange(now, []*storage.Article{{Published: soon}}) != soon {
+		t.Fatal("missed publication boundary")
+	}
+	s.frontExpires, s.editionExpires = now, now
+	updated, _ := s.editorialView()
+	fresh, _ := s.frontView()
+	if first == updated || topics == fresh {
+		t.Fatal("expired ranking returned without a write")
+	}
+}
