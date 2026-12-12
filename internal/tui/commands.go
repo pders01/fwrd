@@ -206,19 +206,20 @@ func (a *App) addFeed(url string) tea.Cmd {
 	if !strings.HasPrefix(url, "http://") && !strings.HasPrefix(url, "https://") {
 		url = "https://" + url
 	}
+	seq := a.nextMutation()
 	return a.worker(func() tea.Msg {
 		if ops == nil {
-			return feedAddedMsg{err: fmt.Errorf("feed operations are unavailable"), notAttempted: true}
+			return feedAddedMsg{seq: seq, err: fmt.Errorf("feed operations are unavailable"), notAttempted: true}
 		}
 		newFeed, err := ops.AddFeed(ctx, url)
 		if err != nil {
-			return feedAddedMsg{err: wrapErr("add feed", err)}
+			return feedAddedMsg{seq: seq, err: wrapErr("add feed", err)}
 		}
 
 		// Pull article count from the store; the active local/remote operation
 		// has already persisted them and notified search-index listeners.
-		articles, _ := store.GetArticles(newFeed.ID, 0)
-		return feedAddedMsg{err: nil, added: len(articles), title: newFeed.Title}
+		stats, _ := store.FeedStats()
+		return feedAddedMsg{seq: seq, err: nil, added: stats[newFeed.ID].Total, title: newFeed.Title}
 	})
 }
 
@@ -229,12 +230,13 @@ func (a *App) renameFeed(newTitle string) tea.Cmd {
 	}
 	store, engine, ops, ctx := a.store, a.searchEngine, a.feedOps, a.commandContext()
 	newTitle = strings.TrimSpace(newTitle)
+	seq := a.nextMutation()
 	return a.worker(func() tea.Msg {
 		if id == "" {
-			return feedRenamedMsg{err: fmt.Errorf("no feed selected for rename"), notAttempted: true}
+			return feedRenamedMsg{seq: seq, id: id, err: fmt.Errorf("no feed selected for rename"), notAttempted: true}
 		}
 		if newTitle == "" {
-			return feedRenamedMsg{err: fmt.Errorf("title cannot be empty"), notAttempted: true}
+			return feedRenamedMsg{seq: seq, id: id, err: fmt.Errorf("title cannot be empty"), notAttempted: true}
 		}
 		// Local construction uses the coordinator so rename + notification
 		// cannot interleave with a refresh batch. Remote stores route this
@@ -243,18 +245,18 @@ func (a *App) renameFeed(newTitle string) tea.Cmd {
 			RenameFeed(context.Context, string, string) (*storage.Feed, error)
 		}); ok {
 			_, err := renamer.RenameFeed(ctx, id, newTitle)
-			return feedRenamedMsg{err: err}
+			return feedRenamedMsg{seq: seq, id: id, err: err}
 		}
 		f, err := store.RenameFeed(id, newTitle)
 		if err != nil {
-			return feedRenamedMsg{err: err}
+			return feedRenamedMsg{seq: seq, id: id, err: err}
 		}
 		// Local engines need the committed record. Remote Store.RenameFeed
 		// notifies serve's index via RPC; its TUI fallback has no listener.
 		if ul, ok := engine.(search.UpdateListener); ok {
 			ul.OnDataUpdated(f, nil)
 		}
-		return feedRenamedMsg{}
+		return feedRenamedMsg{seq: seq, id: id}
 	})
 }
 
@@ -310,14 +312,15 @@ func (a *App) markArticleRead(article *storage.Article) tea.Cmd {
 
 func (a *App) deleteFeed(feedID string) tea.Cmd {
 	ops, ctx := a.feedOps, a.commandContext()
+	seq := a.nextMutation()
 	return a.worker(func() tea.Msg {
 		if ops == nil {
-			return feedDeletedMsg{err: fmt.Errorf("feed operations are unavailable"), notAttempted: true}
+			return feedDeletedMsg{seq: seq, id: feedID, err: fmt.Errorf("feed operations are unavailable"), notAttempted: true}
 		}
 		if err := ops.DeleteFeed(ctx, feedID); err != nil {
-			return feedDeletedMsg{err: wrapErr("delete feed", err)}
+			return feedDeletedMsg{seq: seq, id: feedID, err: wrapErr("delete feed", err)}
 		}
-		return feedDeletedMsg{err: nil}
+		return feedDeletedMsg{seq: seq, id: feedID, err: nil}
 	})
 }
 

@@ -17,7 +17,6 @@ func watchThemeSignal(ctx context.Context, notify func()) {
 	ch := make(chan os.Signal, 1)
 	signal.Notify(ch, syscall.SIGUSR1)
 	defer signal.Stop(ch)
-	defer close(ch)
 
 	for {
 		select {

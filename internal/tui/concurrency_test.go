@@ -243,10 +243,13 @@ func TestOverlappingRendererCommandsOwnRendererAndSnapshots(t *testing.T) {
 	}()
 	<-start
 	// Model updates run while Cmd goroutines render detached snapshots.
+	var resized tea.Cmd
 	for range 100 {
 		article.Title = "changed after scheduling"
 		article.MediaURLs[0] = "changed"
-		app.Update(tea.WindowSizeMsg{Width: 90, Height: 30})
+		if _, cmd := app.Update(tea.WindowSizeMsg{Width: 90, Height: 30}); cmd != nil {
+			resized = cmd
+		}
 	}
 	messages := <-done
 	latest := messages[n-1].(articleRenderedMsg)
@@ -257,8 +260,10 @@ func TestOverlappingRendererCommandsOwnRendererAndSnapshots(t *testing.T) {
 	require.NotContains(t, latest.content, "\x1b]52")
 	require.NotContains(t, latest.content, "\x1b[2J")
 	require.Contains(t, latest.content, "\x1b[", "Glamour's intended styling must survive input sanitization")
-	app.Update(latest)
+	require.NotNil(t, resized)
+	app.Update(resized())
 	accepted := app.viewport.View()
+	app.Update(latest)
 	for _, message := range messages[:n-1] {
 		app.Update(message)
 	}

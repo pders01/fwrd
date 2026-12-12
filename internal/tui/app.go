@@ -41,6 +41,7 @@ type App struct {
 	manager          *feed.Manager // local sessions only; remote work goes through feedOps
 	feedOps          control.FeedOperations
 	forceRefresh     bool
+	mutationSeq      uint64
 	refreshSeq       uint64 // identifies the latest bulk refresh, including failures
 	refreshErr       error  // latest refresh-owned error, not unrelated UI failures
 	feedsSeq         uint64 // identifies the latest feed-metadata read
@@ -122,9 +123,10 @@ type App struct {
 	searchDebounceMillis int
 
 	// Transient status bar message
-	statusText  string
-	statusKind  StatusKind
-	statusUntil time.Time
+	statusText   string
+	statusKind   StatusKind
+	statusUntil  time.Time
+	statusTimers bool
 
 	// Subtle spinner in status bar for long ops
 	statusSpinner spinner.Model
@@ -454,6 +456,7 @@ func abs(n int) int {
 }
 
 func (a *App) Init() tea.Cmd {
+	a.statusTimers = true
 	a.startThemeWatchers()
 	return tea.Batch(
 		a.loadFeeds(),
@@ -485,7 +488,20 @@ func (a *App) startThemeWatchers() {
 	}
 }
 
+// Schedule a redraw even when the app is otherwise idle. An older timer
+// cannot dismiss a newer status: the view checks the current deadline.
+type statusExpiredMsg struct{}
+
 func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	until := a.statusUntil
+	model, cmd := a.update(msg)
+	if a.statusTimers && until != a.statusUntil && !a.statusUntil.IsZero() {
+		return model, tea.Batch(cmd, tea.Tick(time.Until(a.statusUntil), func(time.Time) tea.Msg { return statusExpiredMsg{} }))
+	}
+	return model, cmd
+}
+
+func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	a.workerMu.Lock()
 	closed := a.closed
 	a.workerMu.Unlock()
@@ -502,7 +518,10 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 
 	switch msg := msg.(type) {
+	case statusExpiredMsg:
+		return a, nil
 	case tea.WindowSizeMsg:
+		resized := msg.Width != a.width
 		a.width = msg.Width
 		a.height = msg.Height
 		a.feedList.SetSize(msg.Width, msg.Height-listViewChrome)
@@ -519,6 +538,9 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		a.textInput.Width = inputWidth
 		a.searchInput.Width = getInputWidth(msg.Width)
+		if resized && a.readerVisible() && a.currentArticle != nil {
+			cmds = append(cmds, a.renderArticle(a.currentArticle))
+		}
 
 	case tea.KeyMsg:
 		return a.keyHandler.HandleKey(msg)
@@ -632,6 +654,9 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.releaseReaderLoading()
 
 	case feedAddedMsg:
+		if a.staleMutation(msg.seq, "", nil) {
+			return a, a.reconcileMutation(msg.notAttempted)
+		}
 		a.addErr = a.setOperationError(a.addErr, msg.err)
 		if msg.err == nil {
 			a.view = ViewFeeds
@@ -644,6 +669,9 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return a, cmd
 		}
 	case feedRenamedMsg:
+		if a.staleMutation(msg.seq, msg.id, a.feedToRename) {
+			return a, a.reconcileMutation(msg.notAttempted)
+		}
 		a.renameErr = a.setOperationError(a.renameErr, msg.err)
 		if msg.err == nil {
 			a.view = ViewFeeds
@@ -658,6 +686,9 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 	case feedDeletedMsg:
+		if a.staleMutation(msg.seq, msg.id, a.feedToDelete) {
+			return a, a.reconcileMutation(msg.notAttempted)
+		}
 		a.deleteErr = a.setOperationError(a.deleteErr, msg.err)
 		if msg.err == nil {
 			a.view = ViewFeeds
@@ -1301,6 +1332,7 @@ type articleRenderedMsg struct {
 }
 
 type feedAddedMsg struct {
+	seq          uint64
 	err          error
 	added        int
 	title        string
@@ -1315,6 +1347,8 @@ type errorMsg struct {
 }
 
 type feedDeletedMsg struct {
+	seq          uint64
+	id           string
 	err          error
 	notAttempted bool
 }
@@ -1327,6 +1361,8 @@ type searchResultsMsg struct {
 }
 
 type feedRenamedMsg struct {
+	seq          uint64
+	id           string
 	err          error
 	notAttempted bool
 }

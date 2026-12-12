@@ -42,6 +42,20 @@ func (kh *KeyHandler) HandleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 	key := msg.String()
 
+	// A native list prompt owns Enter and Escape. Updating it directly
+	// avoids opening the first filtered item when confirming a filter.
+	var active *list.Model
+	switch kh.app.view {
+	case ViewFeeds:
+		active = &kh.app.feedList
+	case ViewArticles:
+		active = &kh.app.articleList
+	}
+	if active != nil && (active.SettingFilter() || key == "esc" && active.IsFiltered()) && key != "ctrl+c" {
+		var cmd tea.Cmd
+		*active, cmd = active.Update(msg)
+		return kh.app, cmd
+	}
 	if kh.isInTextInputMode() {
 		return kh.handleTextInputMode(msg)
 	}
@@ -109,7 +123,8 @@ func (kh *KeyHandler) handleTextInputEnter() (tea.Model, tea.Cmd) {
 		if input != "" {
 			normalizedURL, err := kh.urlValidator.ValidateAndNormalize(input)
 			if err != nil {
-				return kh.app, func() tea.Msg { return feedAddedMsg{err: err, notAttempted: true} }
+				seq := kh.app.nextMutation()
+				return kh.app, func() tea.Msg { return feedAddedMsg{seq: seq, err: err, notAttempted: true} }
 			}
 			kh.app.setStatus(MsgAddingFeed, 0)
 			return kh.app, kh.app.addFeed(normalizedURL)
@@ -119,7 +134,10 @@ func (kh *KeyHandler) handleTextInputEnter() (tea.Model, tea.Cmd) {
 	case ViewRenameFeed:
 		input := strings.TrimSpace(kh.app.textInput.Value())
 		if input == "" {
-			return kh.app, func() tea.Msg { return feedRenamedMsg{err: fmt.Errorf("title cannot be empty"), notAttempted: true} }
+			seq := kh.app.nextMutation()
+			return kh.app, func() tea.Msg {
+				return feedRenamedMsg{seq: seq, err: fmt.Errorf("title cannot be empty"), notAttempted: true}
+			}
 		}
 		kh.app.setStatus(MsgRenaming, 0)
 		return kh.app, kh.app.renameFeed(input)
@@ -460,6 +478,7 @@ func (kh *KeyHandler) selectSearchResult(result searchResultItem) (tea.Model, te
 func (kh *KeyHandler) navigateBack() (tea.Model, tea.Cmd) {
 	switch kh.app.view {
 	case ViewAddFeed, ViewDeleteConfirm, ViewRenameFeed:
+		kh.app.nextMutation()
 		kh.app.view = ViewFeeds
 		kh.app.feedToDelete = nil
 		kh.app.feedToRename = nil
@@ -518,6 +537,7 @@ func (kh *KeyHandler) enterSearchMode() (tea.Model, tea.Cmd) {
 		kh.app.readerInitialPending = kh.app.readerInitialPending || kh.app.loadingArticle
 		kh.app.releaseReaderLoading()
 	}
+	kh.app.nextMutation()
 	kh.app.suspendSearchNavigation()
 	kh.app.searchReturnContext = kh.app.previousView
 	kh.app.previousView = kh.app.view
