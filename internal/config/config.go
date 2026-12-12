@@ -101,9 +101,10 @@ type WebAuthConfig struct {
 }
 
 type DatabaseConfig struct {
-	Path        string        `mapstructure:"path"`
-	Timeout     time.Duration `mapstructure:"timeout"`
-	SearchIndex string        `mapstructure:"search_index"`
+	ExplicitIndex bool          `mapstructure:"-"`
+	Path          string        `mapstructure:"path"`
+	Timeout       time.Duration `mapstructure:"timeout"`
+	SearchIndex   string        `mapstructure:"search_index"`
 }
 
 type FeedConfig struct {
@@ -378,7 +379,8 @@ func Load(configPath string) (*Config, error) {
 	}
 	expandPaths(&config)
 	_, indexFromEnv := os.LookupEnv("FWRD_DATABASE_SEARCH_INDEX")
-	if !indexFromEnv && !v.InConfig("database.search_index") && !v.InConfig("database.searchindex") {
+	config.Database.ExplicitIndex = config.Database.SearchIndex != "" && (indexFromEnv || v.InConfig("database.search_index") || v.InConfig("database.searchindex"))
+	if !config.Database.ExplicitIndex {
 		if config.Database.Path != cfg.Database.Path {
 			config.Database.SearchIndex = DerivedIndexPath(config.Database.Path)
 		}
@@ -464,9 +466,11 @@ func save(config *Config, path string, overwrite bool) error {
 
 	// Convert durations to strings for TOML readability
 	dbCfg := map[string]any{
-		"path":         config.Database.Path,
-		"timeout":      config.Database.Timeout.String(),
-		"search_index": config.Database.SearchIndex,
+		"path":    config.Database.Path,
+		"timeout": config.Database.Timeout.String(),
+	}
+	if config.Database.ExplicitIndex || (config.Database.SearchIndex != "" && config.Database.SearchIndex != defaultConfig().Database.SearchIndex && config.Database.SearchIndex != DerivedIndexPath(config.Database.Path)) {
+		dbCfg["search_index"] = config.Database.SearchIndex
 	}
 
 	feedCfg := map[string]any{

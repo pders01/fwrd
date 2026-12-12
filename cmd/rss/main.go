@@ -410,13 +410,6 @@ func loadConfig() (*config.Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	// When --db overrides the database path, the search index must follow
-	// it; otherwise a custom-db instance collides with the default
-	// ~/.fwrd/index.bleve and blocks on its lock. Relocating the index
-	// makes --db a fully self-contained instance.
-	if dbPath != "" {
-		cfg.Database.SearchIndex = deriveIndexPath(dbPath)
-	}
 	return cfg, nil
 }
 
@@ -468,16 +461,35 @@ func secureDBPath(path string) (string, error) {
 	return validatedPath, nil
 }
 
-func getStore(cfg *config.Config) (*storage.Store, error) {
-	validatedPath, err := secureDBPath(configuredDBPath(cfg))
+// resolveDatabase chooses the index once using the same canonical identity
+// used for bbolt and IPC. An alias of the configured DB retains its index.
+func resolveDatabase(cfg *config.Config) error {
+	path, err := secureDBPath(configuredDBPath(cfg))
 	if err != nil {
+		return err
+	}
+	configured := cfg.Database.Path
+	if configured != storage.MemoryPath {
+		configured, _ = ipc.CanonicalDBPath(configured)
+	}
+	if path == storage.MemoryPath || path != configured || !cfg.Database.ExplicitIndex {
+		cfg.Database.SearchIndex = deriveIndexPath(path)
+		if home, homeErr := os.UserHomeDir(); homeErr == nil && path != storage.MemoryPath {
+			standard, canonicalErr := ipc.CanonicalDBPath(filepath.Join(home, ".fwrd", "fwrd.db"))
+			if canonicalErr == nil && standard == path {
+				cfg.Database.SearchIndex = filepath.Join(home, ".fwrd", "index.bleve")
+			}
+		}
+	}
+	cfg.Database.Path = path
+	return nil
+}
+
+func getStore(cfg *config.Config) (*storage.Store, error) {
+	if err := resolveDatabase(cfg); err != nil {
 		return nil, err
 	}
-	cfg.Database.Path = validatedPath
-	if dbPath != "" {
-		cfg.Database.SearchIndex = deriveIndexPath(validatedPath)
-	}
-	return storage.NewLocalStoreWithTimeout(validatedPath, cfg.Database.Timeout)
+	return storage.NewLocalStoreWithTimeout(cfg.Database.Path, cfg.Database.Timeout)
 }
 
 // withSession creates a local or IPC session. Mutating local sessions also
@@ -494,14 +506,10 @@ func withSessionAndConfig(mutating bool, fn func(*control.Session, *config.Confi
 		return fmt.Errorf("failed to load config: %w", err)
 	}
 
-	validatedPath, err := secureDBPath(configuredDBPath(cfg))
-	if err != nil {
+	if err := resolveDatabase(cfg); err != nil {
 		return err
 	}
-	cfg.Database.Path = validatedPath
-	if dbPath != "" {
-		cfg.Database.SearchIndex = deriveIndexPath(validatedPath)
-	}
+	validatedPath := cfg.Database.Path
 	options := []control.SessionOption{
 		control.WithOpenTimeout(cfg.Database.Timeout),
 		control.WithCanonicalDBPath(),
@@ -590,18 +598,7 @@ func runTUI(_ *cobra.Command, _ []string) {
 // bleve failure falls back to the basic in-memory engine so search still
 // works, just less well.
 func buildSearcher(store *storage.Store, cfg *config.Config) (search.Searcher, error) {
-	idxPath := cfg.Database.SearchIndex
-	if idxPath == "" {
-		idxPath = deriveIndexPath(cfg.Database.Path)
-	}
-	be, err := search.NewBleveEngine(store, idxPath)
-	if err == nil && be != nil {
-		return be, nil
-	}
-	if errors.Is(err, search.ErrIndexLocked) {
-		return nil, err
-	}
-	return search.NewEngine(store), nil
+	return search.Open(store, cfg.Database)
 }
 
 func runServe(cmd *cobra.Command, _ []string) {

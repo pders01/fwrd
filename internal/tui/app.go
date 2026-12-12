@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -247,42 +245,16 @@ func newApp(store *storage.Store, cfg *config.Config, manager *feed.Manager, fee
 	// list/header/status UI. Re-applied on every live theme change below.
 	applyPalette(glamourStyleIsDark(app.glamourStyle))
 
-	// Prefer Bleve-backed engine if available (build with -tags=bleve)
-	// Use search index path from config, with fallback logic for special cases
-	idxPath := cfg.Database.SearchIndex
-	if idxPath == "" {
-		// Fallback: derive from DB path
-		dbPath := cfg.Database.Path
-		switch dbPath {
-		case "":
-			idxPath = "fwrd.bleve"
-		case storage.MemoryPath:
-			// Tests pass storage.MemoryPath; allocate a unique bleve
-			// index path so parallel test binaries don't collide.
-			idxPath = filepath.Join(os.TempDir(), fmt.Sprintf("fwrd-index-%d.bleve", time.Now().UnixNano()))
-		default:
-			base := strings.TrimSuffix(dbPath, filepath.Ext(dbPath))
-			idxPath = base + ".bleve"
-		}
-	}
-	// A remote TUI cannot open the serve process's Bleve index a second time.
-	// Use the store-backed search fallback for now; all database reads still go
-	// through IPC. Local sessions retain the normal Bleve-first strategy.
-	if remote {
-		app.searchEngine = search.NewEngine(store)
-		app.searchEngineType = "basic"
-		debuglog.Infof("Using IPC-backed basic search; serve owns the Bleve index")
-	} else {
-		debuglog.Infof("Initializing search engine with index path: %s", idxPath)
-		if be, err := search.NewBleveEngine(store, idxPath); err == nil && be != nil {
-			app.searchEngine = be
-			app.searchEngineType = "bleve"
-			debuglog.Infof("Successfully initialized Bleve search engine")
+	app.searchEngine = search.NewEngine(store)
+	app.searchEngineType = "basic"
+	if !remote {
+		if engine, err := search.Open(store, cfg.Database); err == nil {
+			app.searchEngine = engine
+			if _, ok := engine.(search.DebugStatser); ok {
+				app.searchEngineType = "bleve"
+			}
 		} else {
-			debuglog.Errorf("Bleve search engine initialization failed: %v", err)
-			debuglog.Infof("Falling back to basic search engine")
-			app.searchEngine = search.NewEngine(store)
-			app.searchEngineType = "basic"
+			debuglog.Warnf("search unavailable, using basic search: %v", err)
 		}
 	}
 
