@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"sync"
 	"time"
@@ -21,19 +22,10 @@ import (
 	"github.com/pders01/fwrd/internal/debuglog"
 	"github.com/pders01/fwrd/internal/feed"
 	"github.com/pders01/fwrd/internal/media"
-	pluginlua "github.com/pders01/fwrd/internal/plugins/lua"
 	"github.com/pders01/fwrd/internal/search"
 	"github.com/pders01/fwrd/internal/storage"
 	"github.com/pders01/fwrd/internal/terminaltext"
 )
-
-// debugLogger adapts the package-level debuglog API to plugins/lua's
-// printf-style Logger interface so plugin load failures and log.info /
-// log.warn calls funnel through fwrd's existing log file.
-type debugLogger struct{}
-
-func (debugLogger) Infof(format string, args ...any) { debuglog.Infof(format, args...) }
-func (debugLogger) Warnf(format string, args ...any) { debuglog.Warnf(format, args...) }
 
 type App struct {
 	config           *config.Config
@@ -134,47 +126,52 @@ type App struct {
 	spinnerLabel  string
 	spinnerKind   StatusKind
 
-	// Lua plugin hot-reload watcher; nil when no plugin dir is
-	// available. shutdownOnce guards against double-Close.
-	pluginWatcherCancel context.CancelFunc
-	pluginWatcherWG     sync.WaitGroup
-	shutdownOnce        sync.Once
+	shutdownOnce sync.Once
 
 	// Register Cmds only when executed: an unexecuted Cmd cannot block Close.
-	workerMu      sync.Mutex
-	workerWG      sync.WaitGroup
-	workerDone    chan struct{}
-	commandCtx    context.Context
-	commandCancel context.CancelFunc
-	closed        bool
-	ownsSearch    bool
-	readIntents   map[string]*articleIntent
-	starIntents   map[string]*articleIntent
+	workerMu       sync.Mutex
+	workerWG       sync.WaitGroup
+	workerDone     chan struct{}
+	commandCtx     context.Context
+	commandCancel  context.CancelFunc
+	closed         bool
+	ownedResources io.Closer
+	readIntents    map[string]*articleIntent
+	starIntents    map[string]*articleIntent
 }
 
 func NewApp(store *storage.Store, cfg *config.Config) *App {
-	manager := feed.NewManager(store, cfg)
-	return newApp(store, cfg, manager, control.NewMutationCoordinator(&control.LocalOps{Store: store, Manager: manager}), false)
-}
-
-// NewAppWithSession constructs a TUI over either a local database or the IPC
-// session owned by a running `fwrd serve`. Remote sessions deliberately do not
-// open Bleve or create a second feed manager: reads use the RPC-backed Store,
-// while feed mutations execute in the database-owning serve process.
-func NewAppWithSession(session *control.Session, cfg *config.Config) *App {
-	if session == nil {
-		return NewApp(nil, cfg)
+	session := control.NewLocalSession(store, cfg)
+	if err := session.StartRuntime(cfg, nil, true); err != nil {
+		debuglog.Warnf("search unavailable, using basic search: %v", err)
 	}
-	if !session.IsRemote() {
-		return NewApp(session.Store, cfg)
-	}
-	app := newApp(session.Store, cfg, nil, session.Feeds, true)
-	app.searchEngine = session.Search
-	app.searchEngineType = "remote"
+	app := NewAppWithSession(session, cfg)
+	app.ownedResources = session
 	return app
 }
 
-func newApp(store *storage.Store, cfg *config.Config, manager *feed.Manager, feedOps control.FeedOperations, remote bool) *App {
+// NewAppWithSession borrows initialized services. The caller must close the
+// session after the program exits and all UI commands have drained.
+func NewAppWithSession(session *control.Session, cfg *config.Config) *App {
+	if session == nil || session.Feeds == nil {
+		var store *storage.Store
+		if session != nil {
+			store = session.Store
+		}
+		return NewApp(store, cfg)
+	}
+	app := newApp(session.Store, cfg, session.Feeds)
+	app.manager = session.Manager
+	app.searchEngine = session.Search
+	if session.IsRemote() {
+		app.searchEngineType = "remote"
+	} else if _, ok := session.Search.(search.DebugStatser); ok {
+		app.searchEngineType = "bleve"
+	}
+	return app
+}
+
+func newApp(store *storage.Store, cfg *config.Config, feedOps control.FeedOperations) *App {
 	feedList := list.New([]list.Item{}, list.NewDefaultDelegate(), 0, 0)
 	feedList.Title = ""
 	feedList.SetShowStatusBar(false)
@@ -218,7 +215,6 @@ func newApp(store *storage.Store, cfg *config.Config, manager *feed.Manager, fee
 	app := &App{
 		config:   cfg,
 		store:    store,
-		manager:  manager,
 		feedOps:  feedOps,
 		launcher: media.NewLauncher(cfg),
 		// searchEngine set below (Bleve if available, otherwise fallback)
@@ -241,7 +237,6 @@ func newApp(store *storage.Store, cfg *config.Config, manager *feed.Manager, fee
 		workerDone:           make(chan struct{}),
 		commandCtx:           commandCtx,
 		commandCancel:        commandCancel,
-		ownsSearch:           !remote,
 		icons:                NewIconSet(cfg.UI.Icons),
 	}
 
@@ -252,62 +247,6 @@ func newApp(store *storage.Store, cfg *config.Config, manager *feed.Manager, fee
 
 	app.searchEngine = search.NewEngine(store)
 	app.searchEngineType = "basic"
-	if !remote {
-		if engine, err := search.Open(store, cfg.Database); err == nil {
-			app.searchEngine = engine
-			if _, ok := engine.(search.DebugStatser); ok {
-				app.searchEngineType = "bleve"
-			}
-		} else {
-			debuglog.Warnf("search unavailable, using basic search: %v", err)
-		}
-	}
-
-	// Only a local TUI owns a feed manager and plugin watcher. A remote TUI
-	// sends lifecycle operations to serve, whose manager already owns plugins,
-	// search notifications, and mutation serialization.
-	if app.manager != nil {
-		if dl, ok := app.searchEngine.(feed.DataListener); ok {
-			app.manager.RegisterDataListener(dl)
-		}
-		if bs, ok := app.searchEngine.(feed.BatchScope); ok {
-			app.manager.RegisterBatchScope(bs)
-		}
-		if dl, ok := app.searchEngine.(feed.DeleteListener); ok {
-			app.manager.RegisterDeleteListener(dl)
-		}
-
-		pluginDir := pluginlua.DefaultPluginDir()
-		if err := pluginlua.EnsureDefaults(pluginDir); err != nil {
-			debuglog.Errorf("seeding default lua plugins in %s: %v", pluginDir, err)
-		}
-		bindings := pluginlua.Bindings{
-			HTTPClient: app.manager.PluginHTTPClient(),
-			Logger:     debugLogger{},
-		}
-		if n, err := pluginlua.LoadAndRegister(app.manager.PluginRegistry(), pluginDir, bindings); err != nil {
-			debuglog.Errorf("loading lua plugins from %s: %v", pluginDir, err)
-		} else if n > 0 {
-			debuglog.Infof("loaded %d lua plugin(s) from %s", n, pluginDir)
-		}
-
-		if pluginDir != "" {
-			if watcher, err := pluginlua.NewWatcher(app.manager.PluginRegistry(), pluginDir, bindings); err != nil {
-				debuglog.Warnf("plugin hot-reload disabled: %v", err)
-			} else {
-				ctx, cancel := context.WithCancel(context.Background())
-				app.pluginWatcherCancel = cancel
-				app.pluginWatcherWG.Add(1)
-				go func() {
-					defer app.pluginWatcherWG.Done()
-					if rerr := watcher.Run(ctx); rerr != nil && !errors.Is(rerr, context.Canceled) {
-						debuglog.Warnf("plugin watcher exited: %v", rerr)
-					}
-				}()
-			}
-		}
-	}
-
 	app.keyHandler = NewKeyHandler(app, cfg)
 
 	// Initialize status spinner (subtle)
@@ -343,26 +282,14 @@ func (a *App) Close() {
 		if a.commandCancel != nil {
 			a.commandCancel()
 		}
-		if a.ownsSearch {
-			if coordinator, ok := a.feedOps.(*control.MutationCoordinator); ok {
-				coordinator.BeginShutdown()
-				coordinator.CancelOperations()
-			}
-		}
-		if a.pluginWatcherCancel != nil {
-			a.pluginWatcherCancel()
-		}
-		a.pluginWatcherWG.Wait()
 		if themeCancel != nil {
 			themeCancel()
 		}
 		a.themeWatchWG.Wait()
 		a.workerWG.Wait()
-		if a.ownsSearch {
-			if closer, ok := a.searchEngine.(interface{ Close() error }); ok {
-				if err := closer.Close(); err != nil {
-					debuglog.Warnf("closing search engine: %v", err)
-				}
+		if a.ownedResources != nil {
+			if err := a.ownedResources.Close(); err != nil {
+				debuglog.Warnf("closing runtime: %v", err)
 			}
 		}
 	})

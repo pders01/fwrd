@@ -33,7 +33,7 @@ func TestDatabaseIndexIdentity(t *testing.T) {
 	store, err := getStore(cfg)
 	require.NoError(t, err)
 	defer store.Close()
-	engine, err := buildSearcher(store, cfg)
+	engine, err := search.Open(store, cfg.Database)
 	require.NoError(t, err)
 	require.IsType(t, &search.Engine{}, engine)
 	_, err = os.Stat(filepath.Join(home, ".fwrd", "index.bleve"))

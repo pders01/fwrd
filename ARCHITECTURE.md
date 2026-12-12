@@ -230,7 +230,7 @@ remains the verbose file sink; the two do not overlap.
 2. Cobra CLI processes flags and initializes config/logging
 3. Config is loaded, validated, and paths are normalized
 4. Session opens storage locally, or connects to the matching serve process
-5. Local TUI owns its manager/Bleve index; a remote TUI uses store-backed search
+5. The local session owns the manager, plugins and index; remote searches use IPC
 6. Bubble Tea commands request feed operations through the local/server coordinator
 7. The database owner commits articles and metadata, then notifies search
 8. User navigates through TUI with real-time search

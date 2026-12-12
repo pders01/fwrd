@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/pders01/fwrd/internal/config"
+	"github.com/pders01/fwrd/internal/control"
 	"github.com/pders01/fwrd/internal/editorial"
 	"github.com/pders01/fwrd/internal/ipc"
 	"github.com/pders01/fwrd/internal/storage"
@@ -140,7 +142,9 @@ func TestAssignFeedDesk(t *testing.T) {
 		t.Fatal(saveErr)
 	}
 
-	got, desk, err := assignFeedDesk(store, feed.URL, editorial.DeskWorld)
+	sess := control.NewLocalSession(store, config.TestConfig())
+	defer sess.Close()
+	got, desk, err := assignFeedDesk(t.Context(), sess, feed.URL, editorial.DeskWorld)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +155,7 @@ func TestAssignFeedDesk(t *testing.T) {
 	if err != nil || persisted.DeskID != editorial.DeskWorld {
 		t.Fatalf("persisted feed = %+v, %v", persisted, err)
 	}
-	if _, _, err := assignFeedDesk(store, feed.ID, "made-up"); err == nil || !strings.Contains(err.Error(), editorial.DeskTechnology) {
+	if _, _, err := assignFeedDesk(t.Context(), sess, feed.ID, "made-up"); err == nil || !strings.Contains(err.Error(), editorial.DeskTechnology) {
 		t.Fatalf("invalid desk error = %v; want valid choices", err)
 	}
 }

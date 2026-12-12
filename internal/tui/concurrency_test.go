@@ -51,7 +51,7 @@ func commandTestApp(t *testing.T) *App {
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 	cfg := config.TestConfig()
 	cfg.UI.Theme = "dark"
-	app := newApp(store, cfg, nil, nil, true)
+	app := newApp(store, cfg, nil)
 	app.width, app.height = 100, 30
 	t.Cleanup(app.Close)
 	return app
@@ -331,7 +331,7 @@ func TestCloseCancelsThemeReaderDrainsWorkersAndRejectsLateCommands(t *testing.T
 		<-release
 		return nil, nil
 	}}
-	app.searchEngine, app.ownsSearch = engine, true
+	app.searchEngine, app.ownedResources = engine, engine
 	cmd, late := app.performSearch("running"), app.performSearch("not executed")
 	reader := app.waitThemeChange()
 	readerDone, cmdDone := make(chan tea.Msg, 1), make(chan tea.Msg, 1)
@@ -368,7 +368,7 @@ func TestAppCloseReleasesOwnedBleveIndexForReuse(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "index.bleve")
 	engine, err := search.NewBleveEngine(app.store, path)
 	require.NoError(t, err)
-	app.searchEngine, app.ownsSearch = engine, true
+	app.searchEngine, app.ownedResources = engine, engine.(interface{ Close() error })
 	late := app.performSearch("query")
 	var wg sync.WaitGroup
 	for range 8 {
@@ -473,4 +473,19 @@ func TestLocalConstructorsCoordinateMutations(t *testing.T) {
 		require.True(t, ok)
 		app.Close()
 	}
+}
+
+func TestAppBorrowsLocalSession(t *testing.T) {
+	cfg := config.TestConfig()
+	session, err := control.OpenSession(storage.MemoryPath, cfg)
+	require.NoError(t, err)
+	defer session.Close()
+	require.NoError(t, session.StartRuntime(cfg, nil, false))
+	app := NewAppWithSession(session, cfg)
+	require.Same(t, session.Manager, app.manager)
+	require.Same(t, session.Feeds, app.feedOps)
+	require.Same(t, session.Search, app.searchEngine)
+	app.Close()
+	_, err = session.Feeds.RefreshAllFeeds(t.Context(), false)
+	require.NoError(t, err)
 }

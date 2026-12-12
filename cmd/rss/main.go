@@ -29,7 +29,6 @@ import (
 	"github.com/pders01/fwrd/internal/control"
 	"github.com/pders01/fwrd/internal/debuglog"
 	"github.com/pders01/fwrd/internal/editorial"
-	"github.com/pders01/fwrd/internal/feed"
 	"github.com/pders01/fwrd/internal/ipc"
 	"github.com/pders01/fwrd/internal/opml"
 	"github.com/pders01/fwrd/internal/plugins"
@@ -59,23 +58,6 @@ func (pluginLogger) Infof(format string, args ...any) {
 }
 func (pluginLogger) Warnf(format string, args ...any) {
 	logger.Warn(terminaltext.Safe(fmt.Sprintf(format, args...)))
-}
-
-// loadLuaPlugins registers user-authored Lua plugins onto m's registry.
-// Failures are logged and ignored — a malformed plugin must not break
-// CLI commands that don't depend on it.
-func loadLuaPlugins(m *feed.Manager) {
-	dir := pluginlua.DefaultPluginDir()
-	if err := pluginlua.EnsureDefaults(dir); err != nil {
-		logger.Warn("seeding default lua plugins", "dir", dir, "err", err)
-	}
-	bindings := pluginlua.Bindings{
-		HTTPClient: m.PluginHTTPClient(),
-		Logger:     pluginLogger{},
-	}
-	if _, err := pluginlua.LoadAndRegister(m.PluginRegistry(), dir, bindings); err != nil {
-		logger.Warn("loading lua plugins", "dir", dir, "err", err)
-	}
 }
 
 // Version is the version of the application, set at build time
@@ -495,12 +477,12 @@ func getStore(cfg *config.Config) (*storage.Store, error) {
 // withSession creates a local or IPC session. Mutating local sessions also
 // load plugins and own the Bleve listeners, matching serve-side semantics.
 func withSession(mutating bool, fn func(*control.Session) error) error {
-	return withSessionAndConfig(mutating, func(session *control.Session, _ *config.Config) error {
+	return withSessionAndConfig(mutating, false, func(session *control.Session, _ *config.Config) error {
 		return fn(session)
 	})
 }
 
-func withSessionAndConfig(mutating bool, fn func(*control.Session, *config.Config) error) error {
+func withSessionAndConfig(mutating, interactive bool, fn func(*control.Session, *config.Config) error) error {
 	cfg, err := loadConfig()
 	if err != nil {
 		return fmt.Errorf("failed to load config: %w", err)
@@ -514,31 +496,20 @@ func withSessionAndConfig(mutating bool, fn func(*control.Session, *config.Confi
 		control.WithOpenTimeout(cfg.Database.Timeout),
 		control.WithCanonicalDBPath(),
 	}
-	if mutating {
-		options = append(options, control.WithLocalSetup(func(store *storage.Store, manager *feed.Manager) (io.Closer, error) {
-			loadLuaPlugins(manager)
-			searcher, searchErr := buildSearcher(store, cfg)
-			if searchErr != nil {
-				return nil, searchErr
-			}
-			if listener, ok := searcher.(feed.DataListener); ok {
-				manager.RegisterDataListener(listener)
-			}
-			if scope, ok := searcher.(feed.BatchScope); ok {
-				manager.RegisterBatchScope(scope)
-			}
-			if listener, ok := searcher.(feed.DeleteListener); ok {
-				manager.RegisterDeleteListener(listener)
-			}
-			closer, _ := searcher.(io.Closer)
-			return closer, nil
-		}))
-	}
 	sess, err := control.OpenSession(validatedPath, cfg, options...)
 	if err != nil {
 		return fmt.Errorf("failed to open session: %w", err)
 	}
 	defer sess.Close()
+	if mutating || interactive {
+		var log pluginlua.Logger = pluginLogger{}
+		if interactive {
+			log = nil
+		}
+		if err := sess.StartRuntime(cfg, log, interactive); err != nil {
+			return err
+		}
+	}
 	return fn(sess, cfg)
 }
 
@@ -568,7 +539,7 @@ func runTUI(_ *cobra.Command, _ []string) {
 		debuglog.SetupWithBool(true)
 	}
 
-	if err := withSessionAndConfig(false, func(session *control.Session, cfg *config.Config) error {
+	if err := withSessionAndConfig(false, true, func(session *control.Session, cfg *config.Config) error {
 		for _, w := range config.Warnings(cfg) {
 			logger.Warn(w)
 		}
@@ -592,15 +563,6 @@ func runTUI(_ *cobra.Command, _ []string) {
 	}
 }
 
-// buildSearcher constructs the Bleve-backed searcher, mirroring the index
-// path resolution the TUI uses. A locked index (another fwrd holding it) is
-// returned as an error so the caller can fail loudly with a hint; any other
-// bleve failure falls back to the basic in-memory engine so search still
-// works, just less well.
-func buildSearcher(store *storage.Store, cfg *config.Config) (search.Searcher, error) {
-	return search.Open(store, cfg.Database)
-}
-
 func runServe(cmd *cobra.Command, _ []string) {
 	if debugFlag {
 		debuglog.SetupWithBool(true)
@@ -614,34 +576,12 @@ func runServe(cmd *cobra.Command, _ []string) {
 		if accessErr := validateServeExposure(serveAddr, cfg, serveAllowUnauthenticated); accessErr != nil {
 			return accessErr
 		}
-		searcher, err := buildSearcher(store, cfg)
-		if err != nil {
+		session := control.NewLocalSession(store, cfg)
+		defer session.Close()
+		if err := session.StartRuntime(cfg, pluginLogger{}, false); err != nil {
 			return err
 		}
-		if closer, ok := searcher.(io.Closer); ok {
-			defer closer.Close()
-		}
-
-		// Wire the manager exactly as the TUI does so feeds added or
-		// refreshed via the web UI are indexed for search.
-		manager := feed.NewManager(store, cfg)
-		loadLuaPlugins(manager)
-		if dl, ok := searcher.(feed.DataListener); ok {
-			manager.RegisterDataListener(dl)
-		}
-		if bs, ok := searcher.(feed.BatchScope); ok {
-			manager.RegisterBatchScope(bs)
-		}
-		// Register the searcher as a delete listener so feed deletions
-		// via IPC also clean up the Bleve index.
-		if dl, ok := searcher.(feed.DeleteListener); ok {
-			manager.RegisterDeleteListener(dl)
-		}
-
-		// Build the mutation coordinator so web and IPC mutations share one lock.
-		ops := &control.LocalOps{Store: store, Manager: manager}
-		coord := control.NewMutationCoordinator(ops)
-
+		manager, searcher, coord := session.Manager, session.Search, session.Coordinator
 		srv, err := web.NewServer(store, manager, searcher, cfg, coord)
 		if err != nil {
 			return fmt.Errorf("failed to build web server: %w", err)
@@ -1230,9 +1170,9 @@ func listFeeds(_ *cobra.Command, _ []string) {
 	}
 }
 
-func setFeedDesk(_ *cobra.Command, args []string) {
+func setFeedDesk(cmd *cobra.Command, args []string) {
 	if err := withSession(false, func(sess *control.Session) error {
-		feed, desk, err := assignFeedDesk(sess.Store, args[0], args[1])
+		feed, desk, err := assignFeedDesk(commandContext(cmd), sess, args[0], args[1])
 		if err != nil {
 			return err
 		}
@@ -1243,7 +1183,7 @@ func setFeedDesk(_ *cobra.Command, args []string) {
 	}
 }
 
-func assignFeedDesk(store *storage.Store, urlOrID, deskID string) (*storage.Feed, editorial.Desk, error) {
+func assignFeedDesk(ctx context.Context, sess *control.Session, urlOrID, deskID string) (*storage.Feed, editorial.Desk, error) {
 	desk, ok := editorial.DeskByID(deskID)
 	if !ok {
 		valid := make([]string, 0, len(editorial.Desks()))
@@ -1252,7 +1192,7 @@ func assignFeedDesk(store *storage.Store, urlOrID, deskID string) (*storage.Feed
 		}
 		return nil, editorial.Desk{}, fmt.Errorf("unknown desk %q (choose: %s)", deskID, strings.Join(valid, ", "))
 	}
-	feeds, err := store.GetAllFeeds()
+	feeds, err := sess.Store.GetAllFeeds()
 	if err != nil {
 		return nil, editorial.Desk{}, fmt.Errorf("get feeds: %w", err)
 	}
@@ -1266,7 +1206,7 @@ func assignFeedDesk(store *storage.Store, urlOrID, deskID string) (*storage.Feed
 	if target == nil {
 		return nil, editorial.Desk{}, fmt.Errorf("feed not found: %s", urlOrID)
 	}
-	updated, err := store.SetFeedDesk(target.ID, desk.ID)
+	updated, err := sess.Feeds.SetFeedDesk(ctx, target.ID, desk.ID)
 	if err != nil {
 		return nil, editorial.Desk{}, fmt.Errorf("set feed desk: %w", err)
 	}

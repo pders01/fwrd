@@ -46,7 +46,7 @@ func TestRemoteAppRoutesFeedOperationsToSession(t *testing.T) {
 
 	cfg := &config.Config{}
 	ops := &recordingFeedOps{}
-	app := newApp(store, cfg, nil, ops, true)
+	app := newApp(store, cfg, ops)
 	defer app.Close()
 
 	if app.manager != nil {

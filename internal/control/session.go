@@ -16,9 +16,13 @@ import (
 // Session bundles storage access and feed lifecycle operations so CLI
 // commands can use them without branching on local versus remote access.
 type Session struct {
-	Store  *storage.Store
-	Feeds  Subscriptions
-	Search search.Searcher
+	Store       *storage.Store
+	Feeds       Subscriptions
+	Search      search.Searcher
+	Manager     *feed.Manager        // local only
+	Coordinator *MutationCoordinator // shared by HTTP and IPC
+	borrowed    bool
+	started     bool
 
 	client  *ipc.Client // non-nil when using IPC
 	closers []io.Closer // local listeners/indexes, closed before Store
@@ -27,7 +31,6 @@ type Session struct {
 type sessionOptions struct {
 	timeout       time.Duration
 	canonicalPath bool
-	localSetup    func(*storage.Store, *feed.Manager) (io.Closer, error)
 }
 
 // SessionOption configures command-session creation.
@@ -45,21 +48,21 @@ func WithCanonicalDBPath() SessionOption {
 	return func(options *sessionOptions) { options.canonicalPath = true }
 }
 
-// WithLocalSetup completes local manager setup before OpenSession returns.
-// It is not called for remote sessions. Any returned closer is owned by the
-// session and is closed before the local Store.
-func WithLocalSetup(setup func(*storage.Store, *feed.Manager) (io.Closer, error)) SessionOption {
-	return func(options *sessionOptions) { options.localSetup = setup }
-}
-
 // Close releases session-owned listeners/indexes before the Store.
 func (s *Session) Close() error {
 	if s == nil {
 		return nil
 	}
+	if s.Coordinator != nil {
+		s.Coordinator.BeginShutdown()
+		s.Coordinator.CancelOperations()
+	}
 	var closeErr error
 	for i := len(s.closers) - 1; i >= 0; i-- {
 		closeErr = errors.Join(closeErr, s.closers[i].Close())
+	}
+	if s.borrowed {
+		return closeErr
 	}
 	if s.Store != nil {
 		return errors.Join(closeErr, s.Store.Close())
@@ -84,7 +87,7 @@ func OpenSession(dbPath string, cfg *config.Config, options ...SessionOption) (*
 		if err != nil {
 			return nil, fmt.Errorf("open memory store: %w", err)
 		}
-		return openLocal(store, cfg, opts)
+		return openLocal(store, cfg)
 	}
 
 	canon := dbPath
@@ -113,28 +116,12 @@ func OpenSession(dbPath string, cfg *config.Config, options ...SessionOption) (*
 		}
 		return nil, fmt.Errorf("open store: %w", err)
 	}
-	return openLocal(store, cfg, opts)
+	return openLocal(store, cfg)
 }
 
-func openLocal(store *storage.Store, cfg *config.Config, opts sessionOptions) (*Session, error) {
-	manager := feed.NewManager(store, cfg)
-	session := &Session{
-		Store: store,
-		Feeds: NewMutationCoordinator(&LocalOps{Store: store, Manager: manager}),
-	}
-	if opts.localSetup != nil {
-		closer, err := opts.localSetup(store, manager)
-		if err != nil {
-			if closer != nil {
-				_ = closer.Close()
-			}
-			_ = store.Close()
-			return nil, fmt.Errorf("configure local session: %w", err)
-		}
-		if closer != nil {
-			session.closers = append(session.closers, closer)
-		}
-	}
+func openLocal(store *storage.Store, cfg *config.Config) (*Session, error) {
+	session := NewLocalSession(store, cfg)
+	session.borrowed = false
 	return session, nil
 }
 

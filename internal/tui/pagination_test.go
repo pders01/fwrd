@@ -16,7 +16,7 @@ func paginationApp(t *testing.T) *App {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	app := newApp(store, config.TestConfig(), nil, nil, true)
+	app := newApp(store, config.TestConfig(), nil)
 	t.Cleanup(app.Close)
 	app.view = ViewArticles
 	app.currentFeed = &storage.Feed{ID: "feed"}

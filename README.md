@@ -565,9 +565,9 @@ Note: The modifier key defaults to `ctrl` and can be changed in config.
 - Index updates are checkpointed against the local database. A missing or
   mismatched checkpoint (including after a crash or upgrade) triggers a rebuild
   on next open. Memory databases use basic search and never open a disk index.
-- A TUI connected to `serve` uses store-backed basic search rather than opening
-  the server's Bleve index. Its scoring and coverage differ from web/local Bleve
-  search: it scans at most 200 recent articles per feed.
+- A TUI connected to `serve` uses the server's search engine over IPC.
+  In-article search stays local. Older servers without search RPC fall back
+  to a scan of up to 200 recent articles per feed.
 - With the database owner stopped, use `fwrd index status` to check the
   checkpoint, `fwrd index verify` to also check document membership, and
   `fwrd index rebuild` to rebuild from storage. Use the same config and DB flags.
