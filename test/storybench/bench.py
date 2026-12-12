@@ -211,6 +211,54 @@ def retrieval(ed):
     )
 
 
+def further_reading(editions):
+    # The related fixture labels subjects, NOT events. Compare bounded
+    # suggestions separately from the event threshold sweep.
+    for mode in ("Local", "E5", "E5 same slots"):
+        total = correct = hits = possible = 0
+        distinct = {}
+        for ed in editions:
+            d = ed.data
+            for i, local in enumerate(d["Related"] or []):
+                links = local or []
+                if mode != "Local":
+                    budget = 3 if mode == "E5" else len(links)
+                    links = []
+                    sources, groups = {d["Sources"][i]}, {d["Base"][i]}
+                    for j in np.argsort(-ed.sim[i], kind="stable"):
+                        if len(links) == budget:
+                            break
+                        source, group = d["Sources"][j], d["Base"][j]
+                        if abs(d["Published"][i] - d["Published"][j]) > 7 * 86400:
+                            continue
+                        if source in sources or group in groups:
+                            continue
+                        sources.add(source)
+                        groups.add(group)
+                        links.append(j)
+
+                total += len(links)
+                if d["Labels"]:
+                    label = d["Labels"][i]
+                    n = sum(d["Labels"][j] == label for j in links)
+                    correct += n
+                    hits += n > 0
+                    possible += d["Labels"].count(label) > 1
+                else:
+                    for j in links:
+                        key = tuple(sorted((d["IDs"][i], d["IDs"][j])))
+                        distinct[key] = (d["Titles"][i], d["Titles"][j])
+        if possible:
+            print(
+                f"Related {mode}: {correct}/{total} on-topic links, {hits}/{possible} queries with a hit"
+            )
+        else:
+            print(f"Related replay {mode}: {len(distinct)} distinct pairs")
+            if mode == "Local" and os.getenv("STORYBENCH_REVIEW") == "1":
+                for pair in list(distinct.values())[:20]:
+                    print("  local:", ascii(tuple(t[:110] for t in pair)))
+
+
 def replay(editions, cutoffs):
     # Count distinct pairs, not repeat appearances across consecutive days.
     for mode in MODES:
@@ -258,7 +306,8 @@ def main():
         for d in labeled
     ]
     dev = [e for e in fixtures if e.name in DEV]
-    test = [e for e in fixtures if e.name not in DEV]
+    test = [e for e in fixtures if e.name not in DEV and e.name != "related"]
+    further_reading([e for e in fixtures if e.name == "related"])
     retrieval(next(ed for ed in test if ed.name == "multilingual"))
     thresholds = []
     for strict in (True, False):
@@ -283,6 +332,7 @@ def main():
             f"Replay encoding: {len(titles)} distinct titles in {time.perf_counter() - started:.3f}s"
         )
         editions = [Edition(d, embeddings) for d in live]
+        further_reading(editions)
         for cutoffs in thresholds:
             print("Replay cutoffs:", cutoffs)
             replay(editions, cutoffs)

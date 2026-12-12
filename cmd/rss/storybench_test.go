@@ -22,10 +22,12 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Only titles and opaque ordinals go to the local worker. Never include a
+// Send titles, relative times and opaque ordinals to the local worker, not a
 // subscription address, database key, description or article body.
 type benchCase struct {
 	Name                      string
+	Related                   [][]int
+	Published                 []int64
 	Titles, Labels            []string
 	Sources, IDs, Base, Vocab []int
 	Eligible, Guarded, Named  [][2]int
@@ -51,9 +53,21 @@ func TestStoryBench(t *testing.T) {
 			}
 			c.IDs = append(c.IDs, ids[a.ID])
 			c.Titles = append(c.Titles, a.Title)
+			c.Published = append(c.Published, int64(a.Published.Sub(items[0].Article.Published)/time.Second))
 			c.Sources = append(c.Sources, sources[it.Source])
 		}
+		index := map[string]int{}
+		for i, it := range items {
+			index[it.Article.ID] = i
+		}
 		for _, it := range items {
+			if name == "related" || labels == nil {
+				var links []int
+				for _, other := range base.Related(it.Article.ID, 3) {
+					links = append(links, index[other.Article.ID])
+				}
+				c.Related = append(c.Related, links)
+			}
 			c.Base = append(c.Base, ids[base.ByArticle(it.Article.ID).Headline.Article.ID])
 			c.Vocab = append(c.Vocab, ids[vocab.ByArticle(it.Article.ID).Headline.Article.ID])
 		}
@@ -61,9 +75,9 @@ func TestStoryBench(t *testing.T) {
 		data = append(data, c)
 	}
 	root := filepath.Join("..", "..")
-	for _, name := range []string{"calibration", "regression", "dev", "paraphrases", "events", "multilingual"} {
+	for _, name := range []string{"calibration", "regression", "dev", "paraphrases", "events", "multilingual", "related"} {
 		dir := filepath.Join(root, "internal", "stories", "testdata")
-		if name == "dev" || name == "multilingual" {
+		if name == "dev" || name == "multilingual" || name == "related" {
 			dir = filepath.Join(root, "test", "storybench")
 		}
 		f, openErr := os.Open(filepath.Join(dir, name+".tsv"))

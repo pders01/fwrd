@@ -74,3 +74,19 @@ found 19 of 30 true pairs but also grouped 13 unrelated pairs, including an
 outage and its recovery. The stricter Names variant found 11 with 11 false
 pairs. These results favor evaluating **suggestions**, not automatic merging.
 Re-run the harness for timings and the full comparison.
+
+## Related reading (separate task)
+
+`related.tsv` labels a shared subject, not a single event. Its 32 synthetic
+headlines include eight subjects with three reports each and eight singleton
+distractors. It is excluded from grouping calibration and evaluation. Compare
+the reader's local suggestions against E5 cosine ranking, each limited to
+three links, one per other source and story within seven days. The local
+matcher can abstain; unthresholded E5 fills available slots. "E5 same slots"
+limits E5 to the number of suggestions the local matcher made for each query,
+including zero. This last comparison tests ranking, not abstention.
+
+Results count directed on-topic links and queries with at least one such
+link. In replay, count distinct unordered pairs instead, without inferring
+accuracy. The worker receives relative publication times for this comparison.
+With `STORYBENCH_REVIEW=1`, it also prints up to 20 local suggestion pairs.
