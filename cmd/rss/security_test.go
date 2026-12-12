@@ -43,7 +43,9 @@ func TestFeedListingStripsUntrustedTerminalControls(t *testing.T) {
 	t.Cleanup(func() { os.Stdout = previousOutput; _ = writer.Close() })
 	done := make(chan string, 1)
 	go func() { var output bytes.Buffer; _, _ = io.Copy(&output, reader); done <- output.String() }()
-	listFeeds(nil, nil)
+	if err := listFeeds(nil, nil); err != nil {
+		t.Fatal(err)
+	}
 	_ = writer.Close()
 	os.Stdout = previousOutput
 	output := <-done

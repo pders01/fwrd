@@ -114,7 +114,9 @@ func TestGenerateConfigCommand(t *testing.T) {
 	}()
 
 	// Execute config generate command directly
-	configGenCmd.Run(nil, nil)
+	if err := configGenCmd.RunE(nil, nil); err != nil {
+		t.Fatal(err)
+	}
 
 	w.Close()
 	os.Stdout = old
@@ -313,5 +315,14 @@ func TestNetPorts(t *testing.T) {
 				t.Errorf("netPorts(%d, %v) = %v, want %v", c.port, c.https, got, c.want)
 			}
 		})
+	}
+}
+
+func TestCommandFailureReturnsToCaller(t *testing.T) {
+	old := dbPath
+	dbPath = storage.MemoryPath
+	t.Cleanup(func() { dbPath = old })
+	if err := setFeedDesk(nil, []string{"missing", "made-up"}); err == nil || !strings.Contains(err.Error(), "unknown desk") {
+		t.Fatalf("expected a descriptive command error, got %v", err)
 	}
 }
